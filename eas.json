@@ -12,5 +12,10 @@
       },
       "channel": "preview"
     }
+  },
+  "submit": {
+    "production": {
+      "android": { "track": "production" }
+    }
   }
 }

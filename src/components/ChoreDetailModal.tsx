@@ -3,7 +3,10 @@ import {
   ActivityIndicator, 
   Alert, 
   Image, 
+  Keyboard,
+  KeyboardAvoidingView,
   Modal, 
+  Platform,
   ScrollView, 
   StyleSheet, 
   Text, 
@@ -120,12 +123,17 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
       onRequestClose={() => {
         if (previewPhotoUrl) {
           setPreviewPhotoUrl(null);
+        } else if (showRedoForm || isEditing || Keyboard.isVisible()) {
+          Keyboard.dismiss();
         } else if (!uploading) {
           onClose();
         }
       }}
     >
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <View style={styles.modalContent}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{isEditing ? "Edit Chore" : "Details"}</Text>
@@ -134,7 +142,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
             </TouchableOpacity>
           </View>
           
-          <ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled">
             {!isEditing ? (
               <>
                 <View style={styles.detailItem}>
@@ -325,7 +333,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
             />
           </View>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

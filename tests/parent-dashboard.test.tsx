@@ -15,6 +15,10 @@ jest.mock('@react-native-firebase/firestore', () => ({
 
 jest.mock('../src/firebase', () => ({ db: {} }));
 
+jest.mock('../src/utils/callableFunctions', () => ({
+  sendChoreReminders: jest.fn(),
+}));
+
 jest.mock('../src/utils/sendPushNotification', () => ({
   sendPushNotification: jest.fn(),
   triggerHapticSuccess: jest.fn(),

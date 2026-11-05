@@ -2,8 +2,7 @@ import { getApp } from "@react-native-firebase/app";
 import { auth } from "../firebase";
 import { firebaseEmulatorHost, shouldUseFirebaseEmulators } from "./firebaseEmulatorConfig";
 
-const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const DEFAULT_REGION = env.EXPO_PUBLIC_FIREBASE_FUNCTIONS_REGION || "us-central1";
+const DEFAULT_REGION = process.env.EXPO_PUBLIC_FIREBASE_FUNCTIONS_REGION || "us-central1";
 
 type CallableErrorPayload = {
   error?: {
@@ -57,8 +56,10 @@ type RepairMyMembershipResult = {
   [key: string]: unknown;
 };
 
-type NotifyChoreSubmittedResult = {
-  sent: number;
+export type PushDeliveryResult = {
+  attempted: number;
+  accepted: number;
+  failed: number;
 };
 
 function getCallableUrl(functionName: string) {
@@ -155,5 +156,20 @@ export function repairMyMembership() {
 }
 
 export function notifyChoreSubmitted(choreId: string) {
-  return callPublicCallable<NotifyChoreSubmittedResult>("notifyChoreSubmittedApi", { choreId });
+  return callPublicCallable<PushDeliveryResult>("notifyChoreSubmittedApi", { choreId });
+}
+
+export function notifyChoreDecision(choreId: string, consistencyBonus = 0) {
+  return callPublicCallable<PushDeliveryResult>("notifyChoreDecisionApi", {
+    choreId,
+    consistencyBonus,
+  });
+}
+
+export function notifyChoreAssigned(choreId: string) {
+  return callPublicCallable<PushDeliveryResult>("notifyChoreAssignedApi", { choreId });
+}
+
+export function sendChoreReminders(choreIds: string[]) {
+  return callPublicCallable<PushDeliveryResult>("sendChoreRemindersApi", { choreIds });
 }

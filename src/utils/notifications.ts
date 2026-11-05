@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import {
@@ -11,6 +11,12 @@ import { db } from "../firebase";
 import { Profile } from "../types";
 
 const DEFAULT_CHANNEL_ID = "default";
+
+export type NotificationAccessState = {
+  granted: boolean;
+  status: Notifications.PermissionStatus;
+  canAskAgain: boolean;
+};
 
 function getProjectId() {
   const expoConfigExtra = Constants.expoConfig?.extra as
@@ -25,7 +31,10 @@ function getProjectId() {
   );
 }
 
-export async function registerForPushNotificationsAsync() {
+export async function registerForPushNotificationsAsync(
+  requestPermission = true,
+  devicePushToken?: Notifications.DevicePushToken
+) {
   if (Platform.OS === "web") return null;
 
   // Android 13 does not display the notification permission prompt until a
@@ -39,39 +48,113 @@ export async function registerForPushNotificationsAsync() {
     });
   }
 
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
+  const existingPermissions = await Notifications.getPermissionsAsync();
+  const { status: existingStatus } = existingPermissions;
   let finalStatus = existingStatus;
-  if (existingStatus !== "granted") {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
+  let canAskAgain = existingPermissions.canAskAgain;
+  if (
+    requestPermission &&
+    existingStatus !== "granted" &&
+    existingPermissions.canAskAgain
+  ) {
+    const requestedPermissions = await Notifications.requestPermissionsAsync();
+    finalStatus = requestedPermissions.status;
+    canAskAgain = requestedPermissions.canAskAgain;
   }
-  if (finalStatus !== "granted") return null;
+
+  console.info("[notifications] permission checked", {
+    platform: Platform.OS,
+    existingStatus,
+    finalStatus,
+    canAskAgain,
+  });
+
+  if (finalStatus !== "granted") {
+    console.warn("[notifications] registration blocked by OS permission", {
+      platform: Platform.OS,
+      finalStatus,
+      canAskAgain,
+    });
+    return null;
+  }
 
   const projectId = getProjectId();
   if (!projectId) {
     throw new Error("Missing EAS project ID for push notifications.");
   }
 
-  return (
-    await Notifications.getExpoPushTokenAsync({ projectId })
-  ).data;
+  const pushToken = (await Notifications.getExpoPushTokenAsync({
+    projectId,
+    ...(devicePushToken ? { devicePushToken } : {}),
+  })).data;
+  console.info("[notifications] Expo push token ready", {
+    platform: Platform.OS,
+    projectIdPresent: true,
+  });
+  return pushToken;
 }
 
-export async function savePrivatePushToken(profile: Profile, pushToken: string) {
+export async function getNotificationAccessState(): Promise<NotificationAccessState> {
+  if (Platform.OS === "web") {
+    return {
+      granted: false,
+      status: Notifications.PermissionStatus.UNDETERMINED,
+      canAskAgain: false,
+    };
+  }
+
+  const permissions = await Notifications.getPermissionsAsync();
+  return {
+    granted: permissions.status === "granted",
+    status: permissions.status,
+    canAskAgain: permissions.canAskAgain,
+  };
+}
+
+export async function openNotificationSettingsAsync() {
+  await Linking.openSettings();
+}
+
+export async function savePrivatePushToken(
+  profile: Profile,
+  pushToken: string,
+  devicePushToken?: Notifications.DevicePushToken
+) {
+  // The Expo token is enough to receive pushes. A temporary failure to read
+  // the native token must not prevent the device from registering at all.
+  let nativeToken: Notifications.DevicePushToken | null = devicePushToken ?? null;
+  if (Platform.OS === "android" && !nativeToken) {
+    try {
+      nativeToken = await Notifications.getDevicePushTokenAsync();
+    } catch (error) {
+      console.warn("[notifications] native token unavailable; using Expo token", error);
+    }
+  }
+  const fcmToken = nativeToken && typeof nativeToken.data === "string"
+    ? nativeToken.data
+    : null;
+
   await setDoc(
     doc(collection(db, "memberPrivate"), profile.uid),
     {
       familyCode: profile.familyCode,
       pushToken,
+      ...(fcmToken ? { fcmToken } : {}),
       updatedAt: serverTimestamp(),
     },
     { merge: true }
   );
 }
 
-export async function syncPrivatePushToken(profile: Profile) {
-  const pushToken = await registerForPushNotificationsAsync();
+export async function syncPrivatePushToken(
+  profile: Profile,
+  requestPermission = true,
+  devicePushToken?: Notifications.DevicePushToken
+) {
+  console.info("[notifications] private token sync started", { role: profile.role });
+  const pushToken = await registerForPushNotificationsAsync(requestPermission, devicePushToken);
   if (!pushToken) return null;
-  await savePrivatePushToken(profile, pushToken);
+  await savePrivatePushToken(profile, pushToken, devicePushToken);
+  console.info("[notifications] private token sync completed", { role: profile.role });
   return pushToken;
 }

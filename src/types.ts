@@ -6,6 +6,60 @@ export type RepeatInterval = "none" | "daily" | "weekly" | "monthly";
 
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+export type RoutineTimeOfDay = "morning" | "after_school" | "evening" | "bedtime";
+
+export type RoutineItem = {
+  id: string;
+  label: string;
+};
+
+export type Routine = {
+  id: string;
+  title: string;
+  familyCode: string;
+  assignedToUid: string;
+  assignedToName: string;
+  timeOfDay: RoutineTimeOfDay;
+  weekdays: Weekday[];
+  items: RoutineItem[];
+  active: boolean;
+  createdAt?: any;
+  updatedAt?: any;
+  createdByUid?: string;
+  createdByName?: string;
+};
+
+export type RoutineCompletion = {
+  id: string;
+  routineId: string;
+  familyCode: string;
+  assignedToUid: string;
+  dateKey: string;
+  completedItemIds: string[];
+  updatedAt?: any;
+  updatedByUid?: string;
+};
+
+export type CalendarRepeat = "none" | "daily" | "weekly" | "monthly";
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  familyCode: string;
+  startAt: any;
+  endAt: any;
+  allDay: boolean;
+  repeat: CalendarRepeat;
+  assignedToUids: string[];
+  category: string;
+  location?: string;
+  notes?: string;
+  createdAt?: any;
+  updatedAt?: any;
+  createdByUid?: string;
+  createdByName?: string;
+};
+
 export type ChoreSchedule = {
   weekdays: Weekday[];
   hour: number;

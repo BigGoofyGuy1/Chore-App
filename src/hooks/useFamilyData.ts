@@ -9,9 +9,20 @@ import {
   onSnapshot 
 } from '@react-native-firebase/firestore';
 import { db } from '../firebase';
-import { Chore, ChoreTemplate, FamilySettings, Profile, Reward } from '../types';
+import {
+  CalendarEvent,
+  Chore,
+  ChoreTemplate,
+  FamilySettings,
+  Profile,
+  Reward,
+  Routine,
+  RoutineCompletion,
+} from '../types';
 import { buildFamilySettings } from '../utils/familySettings';
 import { normalizeName } from '../utils/nameMatch';
+import { snapshotExists } from '../utils/firestoreSnapshot';
+import { dateKey } from '../utils/schedule';
 
 export function useFamilyData(profile: Profile | null) {
   const [chores, setChores] = useState<Chore[]>([]);
@@ -19,10 +30,15 @@ export function useFamilyData(profile: Profile | null) {
   const [memberProfiles, setMemberProfiles] = useState<Profile[]>([]);
   const [privatePushTokens, setPrivatePushTokens] = useState<Record<string, string>>({});
   const [rewards, setRewards] = useState<Reward[]>([]);
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [routineCompletions, setRoutineCompletions] = useState<RoutineCompletion[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [currentDateKey, setCurrentDateKey] = useState(() => dateKey(new Date()));
   const [familySettings, setFamilySettings] = useState<FamilySettings>(() =>
     buildFamilySettings(profile?.familyCode || "")
   );
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const backfillProcessed = useRef<Set<string>>(new Set());
 
   const familyMembers = useMemo(
@@ -34,27 +50,48 @@ export function useFamilyData(profile: Profile | null) {
   );
 
   useEffect(() => {
+    const timer = setInterval(() => {
+      const nextDateKey = dateKey(new Date());
+      setCurrentDateKey((current) => current === nextDateKey ? current : nextDateKey);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (!profile?.familyCode) {
       setChores([]);
       setChoreTemplates([]);
       setMemberProfiles([]);
       setPrivatePushTokens({});
       setRewards([]);
+      setRoutines([]);
+      setRoutineCompletions([]);
+      setCalendarEvents([]);
       setFamilySettings(buildFamilySettings(""));
+      setError(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
+    setError(null);
     setChores([]);
     setChoreTemplates([]);
     setMemberProfiles([]);
     setPrivatePushTokens({});
     setRewards([]);
+    setRoutines([]);
+    setRoutineCompletions([]);
+    setCalendarEvents([]);
     setFamilySettings(buildFamilySettings(profile.familyCode));
 
     const choreBuckets = new Map<string, Chore[]>();
     const choreUnsubscribes: Array<() => void> = [];
+    const reportListenerError = (scope: string, listenerError: unknown) => {
+      console.error(`${scope} Listener Error:`, listenerError);
+      setError(`Some family data could not load (${scope.toLowerCase()}).`);
+      setLoading(false);
+    };
     const updateChoreBucket = (bucket: string, nextChores: Chore[]) => {
       choreBuckets.set(bucket, nextChores);
       const merged = new Map<string, Chore>();
@@ -77,7 +114,7 @@ export function useFamilyData(profile: Profile | null) {
             ...(item.data() as Omit<Chore, "id">),
           }))
         ),
-        (error) => console.error(`Chores Listener Error (${bucket}):`, error)
+        (listenerError) => reportListenerError(`Chores: ${bucket}`, listenerError)
       ));
     };
 
@@ -120,16 +157,16 @@ export function useFamilyData(profile: Profile | null) {
           (snap) => {
             setMemberProfiles(snap.docs.map(d => ({ uid: d.id, ...d.data() } as Profile)));
           },
-          err => console.error("Members Listener Error:", err)
+          (listenerError) => reportListenerError("Members", listenerError)
         )
       : onSnapshot(
           doc(collection(db, "members"), profile.uid),
           (snap) => {
             setMemberProfiles(
-              snap.exists ? [{ uid: snap.id, ...snap.data() } as Profile] : []
+              snapshotExists(snap) ? [{ uid: snap.id, ...snap.data() } as Profile] : []
             );
           },
-          err => console.error("Member Listener Error:", err)
+          (listenerError) => reportListenerError("Member", listenerError)
         );
 
     const unsubscribePrivateMembers = profile.role === "parent"
@@ -148,7 +185,7 @@ export function useFamilyData(profile: Profile | null) {
             });
             setPrivatePushTokens(tokens);
           },
-          (error) => console.error("Private Members Listener Error:", error)
+          (listenerError) => reportListenerError("Private members", listenerError)
         )
       : () => undefined;
 
@@ -164,7 +201,7 @@ export function useFamilyData(profile: Profile | null) {
               .map(d => ({ id: d.id, ...d.data() } as ChoreTemplate))
               .sort((a, b) => a.title.localeCompare(b.title, "en"))
           );
-        }, err => console.error("Chore Templates Listener Error:", err))
+        }, (listenerError) => reportListenerError("Chore templates", listenerError))
       : () => undefined;
 
     const rewardsQuery = query(
@@ -177,13 +214,60 @@ export function useFamilyData(profile: Profile | null) {
     const unsubscribeRewards = onSnapshot(rewardsQuery, (snap) => {
       setRewards(snap.docs.map(d => ({ id: d.id, ...d.data() } as Reward)));
       setLoading(false);
-    }, err => console.error("Rewards Listener Error:", err));
+    }, (listenerError) => reportListenerError("Rewards", listenerError));
 
     const unsubscribeFamilySettings = onSnapshot(familySettingsRef, (snap) => {
       setFamilySettings(
-        buildFamilySettings(profile.familyCode, snap.exists ? (snap.data() as FamilySettings) : null)
+        buildFamilySettings(profile.familyCode, snapshotExists(snap) ? (snap.data() as FamilySettings) : null)
       );
-    }, err => console.error("Family Settings Listener Error:", err));
+    }, (listenerError) => reportListenerError("Family settings", listenerError));
+
+    const routinesQuery = profile.role === 'parent'
+      ? query(collection(db, 'routines'), where('familyCode', '==', profile.familyCode))
+      : query(
+          collection(db, 'routines'),
+          where('familyCode', '==', profile.familyCode),
+          where('assignedToUid', '==', profile.uid)
+        );
+    const unsubscribeRoutines = onSnapshot(routinesQuery, (snap) => {
+      setRoutines(
+        snap.docs
+          .map((item) => ({ id: item.id, ...item.data() } as Routine))
+          .sort((left, right) => left.title.localeCompare(right.title, 'en'))
+      );
+    }, (listenerError) => reportListenerError('Routines', listenerError));
+
+    const completionsQuery = profile.role === 'parent'
+      ? query(
+          collection(db, 'routineCompletions'),
+          where('familyCode', '==', profile.familyCode),
+          where('dateKey', '==', currentDateKey)
+        )
+      : query(
+          collection(db, 'routineCompletions'),
+          where('familyCode', '==', profile.familyCode),
+          where('dateKey', '==', currentDateKey),
+          where('assignedToUid', '==', profile.uid)
+        );
+    const unsubscribeRoutineCompletions = onSnapshot(completionsQuery, (snap) => {
+      setRoutineCompletions(
+        snap.docs.map((item) => ({ id: item.id, ...item.data() } as RoutineCompletion))
+      );
+    }, (listenerError) => reportListenerError('Routine progress', listenerError));
+
+    const calendarQuery = query(
+      collection(db, 'calendarEvents'),
+      where('familyCode', '==', profile.familyCode)
+    );
+    const unsubscribeCalendarEvents = onSnapshot(calendarQuery, (snap) => {
+      setCalendarEvents(
+        snap.docs.map((item) => ({ id: item.id, ...item.data() } as CalendarEvent))
+      );
+    }, (listenerError) => reportListenerError('Family schedule', listenerError));
+
+    // Each listener owns its own live updates. Do not hold the entire signed-in
+    // shell behind one collection's first snapshot.
+    setLoading(false);
 
     return () => {
       choreUnsubscribes.forEach((unsubscribe) => unsubscribe());
@@ -192,8 +276,11 @@ export function useFamilyData(profile: Profile | null) {
       unsubscribeTemplates();
       unsubscribeRewards();
       unsubscribeFamilySettings();
+      unsubscribeRoutines();
+      unsubscribeRoutineCompletions();
+      unsubscribeCalendarEvents();
     };
-  }, [profile?.displayName, profile?.familyCode, profile?.role, profile?.uid]);
+  }, [currentDateKey, profile?.displayName, profile?.familyCode, profile?.role, profile?.uid]);
 
   useEffect(() => {
     if (!profile?.familyCode) return;
@@ -235,5 +322,16 @@ export function useFamilyData(profile: Profile | null) {
     }
   }, [chores, familyMembers, profile?.familyCode, profile?.role]);
 
-  return { chores, choreTemplates, familyMembers, rewards, familySettings, loading };
+  return {
+    chores,
+    choreTemplates,
+    familyMembers,
+    rewards,
+    familySettings,
+    routines,
+    routineCompletions,
+    calendarEvents,
+    loading,
+    error,
+  };
 }

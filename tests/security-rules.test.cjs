@@ -16,6 +16,7 @@ const {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } = require('firebase/firestore');
 const { getBytes, ref, uploadBytes } = require('firebase/storage');
 
@@ -65,6 +66,24 @@ async function seedFirestore() {
       setDoc(doc(database, 'choreTemplates/template-1'), {
         familyCode: FAMILY,
         title: 'Private parent template',
+      }),
+      setDoc(doc(database, 'routines/own-routine'), {
+        familyCode: FAMILY,
+        title: 'School morning',
+        assignedToUid: 'child-a',
+        assignedToName: 'Kid A',
+      }),
+      setDoc(doc(database, 'routines/sibling-routine'), {
+        familyCode: FAMILY,
+        title: 'Bedtime',
+        assignedToUid: 'child-b',
+        assignedToName: 'Kid B',
+      }),
+      setDoc(doc(database, 'calendarEvents/family-event'), {
+        familyCode: FAMILY,
+        title: 'Football game',
+        startAt: new Date('2026-09-28T22:00:00.000Z'),
+        endAt: new Date('2026-09-29T00:00:00.000Z'),
       }),
       setDoc(doc(database, 'memberPrivate/child-a'), {
         familyCode: FAMILY,
@@ -148,6 +167,15 @@ describe('Firestore family privacy', () => {
       setDoc(doc(childDb, 'memberPrivate/child-a'), {
         familyCode: FAMILY,
         pushToken: 'ExponentPushToken[new-child-a]',
+        fcmToken: 'native-fcm-token-child-a',
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(childDb, 'memberPrivate/child-a'), {
+        familyCode: FAMILY,
+        pushToken: 'ExponentPushToken[new-child-a]',
+        fcmToken: 42,
         updatedAt: serverTimestamp(),
       })
     );
@@ -159,6 +187,105 @@ describe('Firestore family privacy', () => {
 
     await assertSucceeds(getDoc(doc(parentDb, 'choreTemplates/template-1')));
     await assertFails(getDoc(doc(childDb, 'choreTemplates/template-1')));
+  });
+
+  test('parents can atomically create a routine template and its first occurrence', async () => {
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const templateRef = doc(parentDb, 'choreTemplates/routine-1');
+    const occurrenceRef = doc(parentDb, 'chores/routine-1_2026-08-24');
+    const batch = writeBatch(parentDb);
+
+    batch.set(templateRef, {
+      familyCode: FAMILY,
+      title: 'Weekday routine',
+      description: 'Regression fixture',
+      points: 5,
+      assignedTo: 'Kid A',
+      assignedToUid: 'child-a',
+      isBounty: false,
+      required: true,
+      steps: [],
+      schedule: { weekdays: [1, 2, 3, 4, 5], hour: 18, minute: 0, timezone: 'America/Chicago' },
+      nextDueAt: new Date('2026-08-25T23:00:00.000Z'),
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      createdByUid: 'parent',
+      createdByName: 'Parent',
+    });
+    batch.set(
+      occurrenceRef,
+      chore('child-a', 'Kid A', {
+        templateId: templateRef.id,
+        scheduledDate: '2026-08-24',
+        required: true,
+        archived: false,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDoc(templateRef));
+    await assertSucceeds(getDoc(occurrenceRef));
+  });
+
+  test('children only see and complete their own daily routines', async () => {
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+    const siblingDb = testEnv.authenticatedContext('child-b').firestore();
+    const completionRef = doc(childDb, 'routineCompletions/own-routine_child-a_2026-09-28');
+
+    await assertSucceeds(getDoc(doc(parentDb, 'routines/sibling-routine')));
+    await assertSucceeds(getDoc(doc(childDb, 'routines/own-routine')));
+    await assertFails(getDoc(doc(childDb, 'routines/sibling-routine')));
+    await assertSucceeds(setDoc(completionRef, {
+      routineId: 'own-routine',
+      familyCode: FAMILY,
+      assignedToUid: 'child-a',
+      dateKey: '2026-09-28',
+      completedItemIds: ['brush'],
+      updatedAt: serverTimestamp(),
+      updatedByUid: 'child-a',
+    }));
+    await assertSucceeds(getDoc(completionRef));
+    await assertFails(getDoc(doc(siblingDb, 'routineCompletions/own-routine_child-a_2026-09-28')));
+    await assertFails(setDoc(doc(childDb, 'routineCompletions/sibling-forged'), {
+      routineId: 'sibling-routine',
+      familyCode: FAMILY,
+      assignedToUid: 'child-b',
+      dateKey: '2026-09-28',
+      completedItemIds: ['bed'],
+      updatedAt: serverTimestamp(),
+      updatedByUid: 'child-a',
+    }));
+  });
+
+  test('calendar events are family-readable and parent-managed', async () => {
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+    const outsiderDb = testEnv.authenticatedContext('outsider').firestore();
+    const eventRef = doc(parentDb, 'calendarEvents/band-practice');
+    const eventData = {
+      title: 'Band practice',
+      familyCode: FAMILY,
+      startAt: new Date('2026-09-28T22:00:00.000Z'),
+      endAt: new Date('2026-09-28T23:30:00.000Z'),
+      allDay: false,
+      repeat: 'weekly',
+      assignedToUids: ['child-a'],
+      category: 'activity',
+      location: 'School',
+      notes: 'Bring instrument',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      createdByUid: 'parent',
+      createdByName: 'Parent',
+    };
+
+    await assertSucceeds(setDoc(eventRef, eventData));
+    await assertSucceeds(getDoc(doc(childDb, 'calendarEvents/band-practice')));
+    await assertFails(getDoc(doc(outsiderDb, 'calendarEvents/band-practice')));
+    await assertFails(setDoc(doc(childDb, 'calendarEvents/child-created'), eventData));
   });
 });
 

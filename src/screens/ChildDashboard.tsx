@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Chore, Profile, Reward } from '../types';
+import { CalendarEvent, Chore, Profile, Reward, Routine, RoutineCompletion } from '../types';
 import { ChoreCard } from '../components/ChoreCard';
+import { TodayPlannerCard } from '../components/TodayPlannerCard';
 import { ChoreDateScope, isDueInScope, toDate } from '../utils/date';
 import { namesMatch } from '../utils/nameMatch';
 import { buildWeeklyConsistency } from '../utils/schedule';
@@ -11,8 +12,12 @@ interface ChildDashboardProps {
   chores: Chore[];
   rewards: Reward[];
   familyMembers: Profile[];
+  routines: Routine[];
+  routineCompletions: RoutineCompletion[];
+  calendarEvents: CalendarEvent[];
   scope: ChoreDateScope;
   onPressChore: (chore: Chore) => void;
+  onOpenPlanner: () => void;
 }
 
 const FINISHED_STATUSES = new Set(['submitted', 'approved']);
@@ -47,8 +52,12 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
   chores,
   rewards,
   familyMembers,
+  routines,
+  routineCompletions,
+  calendarEvents,
   scope,
   onPressChore,
+  onOpenPlanner,
 }) => {
   const [bountiesOpen, setBountiesOpen] = useState(false);
   const [hiddenChoreIds, setHiddenChoreIds] = useState<Record<string, true>>({});
@@ -128,6 +137,14 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.greeting}>Hi, {profile.displayName} 👋</Text>
       <Text style={styles.title}>My Daily 3</Text>
+
+      <TodayPlannerCard
+        profile={profile}
+        routines={routines}
+        completions={routineCompletions}
+        calendarEvents={calendarEvents}
+        onOpenPlanner={onOpenPlanner}
+      />
 
       <View style={styles.dailyCard}>
         <View style={styles.progressHeader}>

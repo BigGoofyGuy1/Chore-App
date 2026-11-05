@@ -20,7 +20,8 @@ import {
   REMINDER_LEAD_OPTIONS,
 } from '../utils/familySettings';
 import { namesMatch } from '../utils/nameMatch';
-import { sendPushNotification, triggerHapticSuccess } from '../utils/sendPushNotification';
+import { sendChoreReminders } from '../utils/callableFunctions';
+import { triggerHapticSuccess } from '../utils/sendPushNotification';
 
 interface ParentSettingsScreenProps {
   profile: Profile;
@@ -61,13 +62,6 @@ const buildReminderTime = (hour: number, minute: number) => {
   const next = new Date();
   next.setHours(hour, minute, 0, 0);
   return next;
-};
-
-const summarizeTitles = (titles: string[]) => {
-  if (!titles.length) return 'open chores';
-  if (titles.length === 1) return titles[0];
-  if (titles.length === 2) return `${titles[0]} and ${titles[1]}`;
-  return `${titles[0]}, ${titles[1]}, and ${titles.length - 2} more`;
 };
 
 export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
@@ -113,7 +107,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
   }, [familyMembers]);
 
   const childRecipients = useMemo(
-    () => familyMembers.filter((member) => member.role === 'child' && member.pushToken),
+    () => familyMembers.filter((member) => member.role === 'child'),
     [familyMembers]
   );
 
@@ -140,7 +134,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
     }
 
     const assignedMember = getAssignedMember(chore);
-    if (!assignedMember?.pushToken) return [];
+    if (!assignedMember || assignedMember.role !== 'child') return [];
     return [assignedMember];
   };
 
@@ -189,28 +183,19 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
   const sendReminderForChore = async (chore: Chore) => {
     const recipients = getChoreRecipients(chore);
     if (!recipients.length) {
-      Alert.alert('No Recipient', 'No eligible family device is set up for this reminder.');
+      Alert.alert('No Recipient', 'This chore is not assigned to an eligible child.');
       return;
     }
 
     setSendingKey(chore.id);
     try {
-      const body = chore.isBounty
-        ? `${chore.title} is still up for grabs. Due ${formatDueLabel(chore)}.`
-        : `${chore.title} is still open. Due ${formatDueLabel(chore)}.`;
-
-      await Promise.all(
-        recipients.map((recipient) =>
-          sendPushNotification(
-            recipient.pushToken!,
-            chore.isBounty ? 'Bounty Reminder' : 'Chore Reminder',
-            body
-          )
-        )
-      );
-
+      const delivery = await sendChoreReminders([chore.id]);
       triggerHapticSuccess();
-      Alert.alert('Reminder Sent', `Sent to ${recipients.map((recipient) => recipient.displayName).join(', ')}.`);
+      Alert.alert(
+        'Reminder Sent',
+        `Sent ${delivery.accepted} reminder notification${delivery.accepted === 1 ? '' : 's'}` +
+          (delivery.failed ? `; ${delivery.failed} failed.` : '.')
+      );
     } catch (error: any) {
       console.error('Send chore reminder error:', error);
       Alert.alert('Send Failed', error?.message || 'Unable to send reminder.');
@@ -227,59 +212,13 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
 
     setSendingKey('all');
     try {
-      const grouped = new Map<string, { member: Profile; titles: string[] }>();
-      const bountyTitles: string[] = [];
-
-      openChores.forEach((chore) => {
-        if (chore.isBounty) {
-          bountyTitles.push(chore.title);
-          return;
-        }
-
-        const assignedMember = getAssignedMember(chore);
-        if (!assignedMember?.pushToken) return;
-
-        const existing = grouped.get(assignedMember.uid);
-        if (existing) {
-          existing.titles.push(chore.title);
-          return;
-        }
-
-        grouped.set(assignedMember.uid, { member: assignedMember, titles: [chore.title] });
-      });
-
-      const sends: Promise<unknown>[] = [];
-
-      grouped.forEach(({ member, titles }) => {
-        sends.push(
-          sendPushNotification(
-            member.pushToken!,
-            'Chore Reminder',
-            `You still have ${titles.length} open chore${titles.length === 1 ? '' : 's'}: ${summarizeTitles(titles)}.`
-          )
-        );
-      });
-
-      if (bountyTitles.length && childRecipients.length) {
-        childRecipients.forEach((child) => {
-          sends.push(
-            sendPushNotification(
-              child.pushToken!,
-              'Bounty Reminder',
-              `${bountyTitles.length} bounty chore${bountyTitles.length === 1 ? '' : 's'} still need attention: ${summarizeTitles(bountyTitles)}.`
-            )
-          );
-        });
-      }
-
-      if (!sends.length) {
-        Alert.alert('No Recipient', 'No eligible family devices are set up for open-chore reminders.');
-        return;
-      }
-
-      await Promise.all(sends);
+      const delivery = await sendChoreReminders(openChores.map((chore) => chore.id));
       triggerHapticSuccess();
-      Alert.alert('Reminders Sent', `Delivered ${sends.length} reminder${sends.length === 1 ? '' : 's'}.`);
+      Alert.alert(
+        'Reminders Sent',
+        `Sent ${delivery.accepted} reminder notification${delivery.accepted === 1 ? '' : 's'}` +
+          (delivery.failed ? `; ${delivery.failed} failed.` : '.')
+      );
     } catch (error: any) {
       console.error('Send all reminders error:', error);
       Alert.alert('Send Failed', error?.message || 'Unable to send reminders.');
@@ -309,12 +248,15 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
             value={morningReminderTime}
             mode="time"
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-            onChange={(_, nextValue) => {
+            onValueChange={(_, nextValue) => {
               if (Platform.OS !== 'ios') {
                 setShowTimePicker(false);
               }
-              if (nextValue) {
-                setMorningReminderTime(nextValue);
+              setMorningReminderTime(nextValue);
+            }}
+            onDismiss={() => {
+              if (Platform.OS !== 'ios') {
+                setShowTimePicker(false);
               }
             }}
           />

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import * as Device from 'expo-device';
+import { Platform } from 'react-native';
 import { Chore, FamilyReminderSettings, Profile } from '../types';
 import { DEFAULT_REMINDER_SETTINGS, formatReminderLeadMinutes, normalizeReminderSettings } from './familySettings';
 import { namesMatch } from './nameMatch';
@@ -18,6 +18,14 @@ type ReminderEntry = {
 
 type ReminderMap = Record<string, ReminderEntry>;
 
+let reminderSyncQueue: Promise<void> = Promise.resolve();
+
+function queueReminderOperation(operation: () => Promise<void>) {
+  const next = reminderSyncQueue.then(operation);
+  reminderSyncQueue = next.catch(() => undefined);
+  return next;
+}
+
 const getDueAtMs = (chore: Chore): number | null => {
   const dueAt = (chore as any)?.dueAt;
   if (!dueAt) return null;
@@ -29,9 +37,13 @@ const getDueAtMs = (chore: Chore): number | null => {
 const isEligibleStatus = (status?: string) =>
   status === 'pending' || status === 'in_progress' || status === 'redo';
 
-const scheduleOne = async (title: string, body: string, date: Date) => {
+const scheduleOne = async (title: string, body: string, date: Date, choreId: string) => {
   return Notifications.scheduleNotificationAsync({
-    content: { title, body },
+    content: {
+      title,
+      body,
+      data: { type: 'chore-reminder', choreId },
+    },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
       date,
@@ -48,13 +60,35 @@ const cancelIfPresent = async (id?: string) => {
   }
 };
 
-export async function syncChoreReminders(
+export function clearChoreReminders() {
+  return queueReminderOperation(clearChoreRemindersImpl);
+}
+
+async function clearChoreRemindersImpl() {
+  if (Platform.OS === 'web') return;
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  const existing: ReminderMap = raw ? JSON.parse(raw) : {};
+  for (const entry of Object.values(existing)) {
+    await cancelIfPresent(entry.morningId);
+    await cancelIfPresent(entry.finalId);
+  }
+  await AsyncStorage.removeItem(STORAGE_KEY);
+}
+
+export function syncChoreReminders(
   profile: Profile,
   chores: Chore[],
   reminderSettings: FamilyReminderSettings = DEFAULT_REMINDER_SETTINGS
 ) {
-  if (!Device.isDevice) return;
+  return queueReminderOperation(() => syncChoreRemindersImpl(profile, chores, reminderSettings));
+}
 
+async function syncChoreRemindersImpl(
+  profile: Profile,
+  chores: Chore[],
+  reminderSettings: FamilyReminderSettings
+) {
+  if (Platform.OS === 'web') return;
   const permissions = await Notifications.getPermissionsAsync();
   if (permissions.status !== 'granted') return;
 
@@ -109,11 +143,11 @@ export async function syncChoreReminders(
       morningReminderMinute: settings.morningReminderMinute,
       finalReminderLeadMinutes: settings.finalReminderLeadMinutes,
     };
-    if (morning.getTime() > now) {
-      entry.morningId = await scheduleOne(title, body, morning);
+    if (morning.getTime() > now && morning.getTime() < dueAtMs) {
+      entry.morningId = await scheduleOne(title, body, morning, chore.id);
     }
     if (finalReminderAt.getTime() > now) {
-      entry.finalId = await scheduleOne(title, bodySoon, finalReminderAt);
+      entry.finalId = await scheduleOne(title, bodySoon, finalReminderAt, chore.id);
     }
 
     if (entry.morningId || entry.finalId) {

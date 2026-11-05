@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Linking,
-  SafeAreaView,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -12,6 +13,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import * as Updates from "expo-updates";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { db, auth } from "./src/firebase";
 import { 
@@ -24,8 +26,12 @@ import type { User } from "@react-native-firebase/auth";
 import { Chore, Profile } from "./src/types";
 import { useFamilyData } from "./src/hooks/useFamilyData";
 import { useChoreActions } from "./src/hooks/useChoreActions";
-import { syncChoreReminders } from "./src/utils/choreReminders";
-import { syncPrivatePushToken } from "./src/utils/notifications";
+import { clearChoreReminders, syncChoreReminders } from "./src/utils/choreReminders";
+import {
+  getNotificationAccessState,
+  openNotificationSettingsAsync,
+  syncPrivatePushToken,
+} from "./src/utils/notifications";
 import { migrateFamilyPrivateData, repairMyMembership } from "./src/utils/callableFunctions";
 
 // Screens & Components
@@ -38,18 +44,24 @@ import { AssignScreen } from "./src/screens/AssignScreen";
 import { StoreScreen } from "./src/screens/StoreScreen";
 import { FamilyScreen } from "./src/screens/FamilyScreen";
 import { ParentSettingsScreen } from "./src/screens/ParentSettingsScreen";
+import { PlannerScreen } from "./src/screens/PlannerScreen";
 import { ChoreDetailModal } from "./src/components/ChoreDetailModal";
 import { NavBtn } from "./src/components/NavBtn";
+import { ParentWebPortal } from "./src/components/ParentWebPortal";
+import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
+import { snapshotExists } from "./src/utils/firestoreSnapshot";
 
 // Without a notification handler, Expo drops foreground notifications by default.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 function extractInviteCodeFromUrl(url: string | null) {
   if (!url) return null;
@@ -66,7 +78,7 @@ function extractInviteCodeFromUrl(url: string | null) {
   return match ? match[1].toUpperCase() : null;
 }
 
-export default function App() {
+function AppContent() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -74,8 +86,16 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>("Today");
   const [selectedChore, setSelectedChore] = useState<Chore | null>(null);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
+  const [notificationIssue, setNotificationIssue] = useState<"permission" | "registration" | null>(null);
+  const [notificationSyncVersion, setNotificationSyncVersion] = useState(0);
   const signOutRequestedRef = useRef(false);
+  const activeProfileRef = useRef<Profile | null>(null);
   const pushTokenSyncRef = useRef<string | null>(null);
+  const notificationSyncPromiseRef = useRef<{
+    uid: string;
+    promise: Promise<string | null>;
+  } | null>(null);
+  const tokenRefreshLastStartedAtRef = useRef(0);
   const privateMigrationRef = useRef<string | null>(null);
   const {
     isChecking,
@@ -83,6 +103,45 @@ export default function App() {
     isUpdateAvailable,
     isUpdatePending,
   } = Updates.useUpdates();
+
+  const syncNotificationRegistration = useCallback(async (
+    currentProfile: Profile,
+    requestPermission = true,
+    devicePushToken?: Notifications.DevicePushToken
+  ) => {
+    if (Platform.OS === "web") return null;
+    if (notificationSyncPromiseRef.current?.uid === currentProfile.uid) {
+      return notificationSyncPromiseRef.current.promise;
+    }
+
+    const syncPromise = (async () => {
+      try {
+        try {
+          const pushToken = await syncPrivatePushToken(currentProfile, requestPermission, devicePushToken);
+          const access = await getNotificationAccessState();
+          if (activeProfileRef.current?.uid === currentProfile.uid) {
+            setNotificationIssue(access.granted && pushToken ? null : access.granted ? "registration" : "permission");
+            if (access.granted) setNotificationSyncVersion((version) => version + 1);
+          }
+          return pushToken;
+        } catch (error) {
+          const access = await getNotificationAccessState().catch(() => null);
+          if (activeProfileRef.current?.uid === currentProfile.uid) {
+            setNotificationIssue(access && !access.granted ? "permission" : "registration");
+            if (access?.granted) setNotificationSyncVersion((version) => version + 1);
+          }
+          throw error;
+        }
+      } finally {
+        if (notificationSyncPromiseRef.current?.uid === currentProfile.uid) {
+          notificationSyncPromiseRef.current = null;
+        }
+      }
+    })();
+
+    notificationSyncPromiseRef.current = { uid: currentProfile.uid, promise: syncPromise };
+    return syncPromise;
+  }, []);
 
   const loadSignedInProfile = async (u: User) => {
     setUser(u);
@@ -96,7 +155,7 @@ export default function App() {
 
     if (!signOutRequestedRef.current) {
       const snap = await getDoc(doc(collection(db, "members"), u.uid));
-      if (snap.exists) {
+      if (snapshotExists(snap)) {
         let p = { uid: u.uid, ...(snap.data() as Omit<Profile, "uid">) } as Profile;
         const rawRole = typeof p.role === "string" ? p.role.trim() : "";
         const normalizedRole = rawRole.toLowerCase();
@@ -125,6 +184,10 @@ export default function App() {
       setLoadingProfile(true);
 
       if (!u) {
+        pushTokenSyncRef.current = null;
+        clearChoreReminders().catch((error) => {
+          console.error("[notifications] reminder cleanup failed", error);
+        });
         setUser(null);
         setProfile(null);
         setProfileLoadError(null);
@@ -165,21 +228,66 @@ export default function App() {
   }, [isUpdatePending]);
 
   useEffect(() => {
+    if (Platform.OS === "web") return;
+    const routeNotificationResponse = (response: Notifications.NotificationResponse) => {
+      const data = response.notification.request.content.data;
+      const type = typeof data?.type === "string" ? data.type : "unknown";
+      console.info("[notifications] notification opened", { type });
+      setActiveTab(type === "chore-submitted" ? "Review" : "Today");
+    };
+
     const receivedSubscription = Notifications.addNotificationReceivedListener((notification) => {
-      console.log("Notification received:", notification.request.identifier);
+      const type = notification.request.content.data?.type;
+      console.info("[notifications] notification received", {
+        type: typeof type === "string" ? type : "unknown",
+      });
     });
-    const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      console.log("Notification opened:", response.notification.request.identifier);
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(
+      routeNotificationResponse
+    );
+    const tokenSubscription = Notifications.addPushTokenListener((devicePushToken) => {
+      const currentProfile = activeProfileRef.current;
+      if (!currentProfile) return;
+      const now = Date.now();
+      if (now - tokenRefreshLastStartedAtRef.current < 30_000) return;
+      tokenRefreshLastStartedAtRef.current = now;
+      console.info("[notifications] native push token changed; refreshing Expo token");
+      syncNotificationRegistration(currentProfile, false, devicePushToken).catch((error) => {
+        console.error("[notifications] token refresh failed", error);
+      });
     });
+
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) routeNotificationResponse(response);
+      })
+      .catch((error) => console.error("[notifications] initial response read failed", error));
 
     return () => {
       receivedSubscription.remove();
       responseSubscription.remove();
+      tokenSubscription.remove();
     };
-  }, []);
+  }, [syncNotificationRegistration]);
 
-  const { chores, choreTemplates, familyMembers, rewards, familySettings, loading: loadingData } = useFamilyData(profile);
+  const {
+    chores,
+    choreTemplates,
+    familyMembers,
+    rewards,
+    familySettings,
+    routines,
+    routineCompletions,
+    calendarEvents,
+    loading: loadingData,
+    error: familyDataError,
+  } = useFamilyData(profile);
   const { handleApprove, handleRedo, uploadProof, uploading, decidingChoreId } = useChoreActions(profile, familyMembers);
+
+  useEffect(() => {
+    activeProfileRef.current = profile;
+    if (!profile) setNotificationIssue(null);
+  }, [profile]);
 
   useEffect(() => {
     if (!profile || profile.role !== "child") return;
@@ -187,16 +295,30 @@ export default function App() {
     syncChoreReminders(profile, chores, familySettings.reminderSettings).catch((e) => {
       console.error("Failed to sync chore reminders", e);
     });
-  }, [profile, chores, familySettings, loadingData]);
+  }, [profile, chores, familySettings, loadingData, notificationSyncVersion]);
 
   useEffect(() => {
     if (!profile || pushTokenSyncRef.current === profile.uid) return;
     pushTokenSyncRef.current = profile.uid;
-    syncPrivatePushToken(profile).catch((error) => {
+    syncNotificationRegistration(profile).catch((error) => {
       pushTokenSyncRef.current = null;
-      console.error("Failed to sync private push token", error);
+      console.error("[notifications] initial token sync failed", error);
     });
-  }, [profile]);
+  }, [profile, syncNotificationRegistration]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") return;
+      const currentProfile = activeProfileRef.current;
+      if (!currentProfile) return;
+      console.info("[notifications] app resumed; rechecking registration");
+      syncNotificationRegistration(currentProfile, false).catch((error) => {
+        console.error("[notifications] resume token sync failed", error);
+      });
+    });
+
+    return () => subscription.remove();
+  }, [syncNotificationRegistration]);
 
   useEffect(() => {
     if (!profile || profile.role !== "parent") return;
@@ -216,12 +338,18 @@ export default function App() {
   };
 
   const performSignOut = async () => {
+    const previousProfile = profile;
     try {
       signOutRequestedRef.current = true;
+      setLoadingProfile(true);
+      setSelectedChore(null);
+      setProfile(null);
       await signOut(auth);
       Alert.alert("Signed Out");
     } catch (e: unknown) {
       signOutRequestedRef.current = false;
+      setProfile(previousProfile);
+      setLoadingProfile(false);
       const message = e instanceof Error ? e.message : "Unable to sign out right now.";
       Alert.alert("Error Signing Out", message);
     }
@@ -306,6 +434,10 @@ export default function App() {
     if (success) setSelectedChore(null);
   };
 
+  const liveSelectedChore = selectedChore
+    ? chores.find((chore) => chore.id === selectedChore.id) || selectedChore
+    : null;
+
   if (loadingProfile || (user && profile && loadingData)) {
     return <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View>;
   }
@@ -360,15 +492,17 @@ export default function App() {
   const renderContent = () => {
     switch (activeTab) {
       case "Today":
-        return <ChildDashboard profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} scope="today" onPressChore={setSelectedChore} />;
+        return <ChildDashboard key="today" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="today" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Week":
-        return <ChildDashboard profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} scope="week" onPressChore={setSelectedChore} />;
+        return <ChildDashboard key="week" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="week" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Review":
         return <ParentDashboard profile={profile} chores={chores} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":
         return <StoreScreen profile={profile} rewards={rewards} familyMembers={familyMembers} />;
+      case "Planner":
+        return <PlannerScreen profile={profile} familyMembers={familyMembers} routines={routines} calendarEvents={calendarEvents} />;
       case "Family":
         return (
           <FamilyScreen
@@ -402,6 +536,9 @@ export default function App() {
           ? "Update available. Downloading..."
           : null;
 
+  const content = renderContent();
+  const isParentWebPortal = Platform.OS === "web" && profile.role === "parent";
+
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
@@ -410,15 +547,65 @@ export default function App() {
           <Text style={styles.updateBannerText}>{updateBannerText}</Text>
         </View>
       )}
+      {!!notificationIssue && (
+        <View style={styles.notificationBanner}>
+          <Text style={styles.notificationBannerText}>
+            {notificationIssue === "permission"
+              ? "Notifications are off. Chore alerts will not arrive."
+              : "Notifications could not connect. Tap Retry to restore alerts."}
+          </Text>
+          <TouchableOpacity
+            style={styles.notificationBannerButton}
+            onPress={() => {
+              if (notificationIssue === "permission") {
+                openNotificationSettingsAsync().catch((error) => {
+                  console.error("[notifications] settings open failed", error);
+                  Alert.alert("Unable to Open Settings", "Open Android Settings and enable Chore App notifications.");
+                });
+                return;
+              }
+              const currentProfile = activeProfileRef.current;
+              if (!currentProfile) return;
+              syncNotificationRegistration(currentProfile).catch((error) => {
+                console.error("[notifications] manual retry failed", error);
+                Alert.alert("Notifications Still Offline", "Check your connection and try again.");
+              });
+            }}
+          >
+            <Text style={styles.notificationBannerButtonText}>
+              {notificationIssue === "permission" ? "Enable" : "Retry"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {!!familyDataError && (
+        <View style={styles.dataErrorBanner}>
+          <Text style={styles.dataErrorBannerText}>
+            {familyDataError} Live updates will retry automatically.
+          </Text>
+        </View>
+      )}
       <View style={styles.content}>
-        {renderContent()}
+        {isParentWebPortal ? (
+          <ParentWebPortal
+            activeTab={activeTab}
+            chores={chores}
+            familyMembers={familyMembers}
+            onSignOut={handleSignOut}
+            onTabChange={setActiveTab}
+            profile={profile}
+          >
+            {content}
+          </ParentWebPortal>
+        ) : content}
       </View>
 
-      <View style={styles.navBar}>
+      {!isParentWebPortal && <View style={styles.navBar}>
         {profile.role === "child" ? (
           <>
             <NavBtn label="Today" active={activeTab === "Today"} onPress={() => setActiveTab("Today")} />
             <NavBtn label="Week" active={activeTab === "Week"} onPress={() => setActiveTab("Week")} />
+            <NavBtn label="Plan" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
             <NavBtn label="Store" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
             <NavBtn label="Family" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
           </>
@@ -426,24 +613,35 @@ export default function App() {
           <>
             <NavBtn label="Review" active={activeTab === "Review"} onPress={() => setActiveTab("Review")} />
             <NavBtn label="Assign" active={activeTab === "Assign"} onPress={() => setActiveTab("Assign")} />
+            <NavBtn label="Plan" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
             <NavBtn label="Store" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
             <NavBtn label="Family" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
           </>
         )}
-      </View>
+      </View>}
 
       <ChoreDetailModal 
-        visible={!!selectedChore}
-        chore={selectedChore}
+        visible={!!liveSelectedChore}
+        chore={liveSelectedChore}
         profile={profile}
         onClose={() => setSelectedChore(null)}
         onUploadProof={onUploadProof}
         onApprove={onApprove}
         onRedo={onRedo}
         uploading={uploading}
-        deciding={decidingChoreId === selectedChore?.id}
+        deciding={decidingChoreId === liveSelectedChore?.id}
       />
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppErrorBoundary>
+        <AppContent />
+      </AppErrorBoundary>
+    </SafeAreaProvider>
   );
 }
 
@@ -471,4 +669,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  notificationBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FEF3C7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F59E0B',
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+  },
+  notificationBannerText: { flex: 1, color: '#78350F', fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  notificationBannerButton: { borderRadius: 8, backgroundColor: '#92400E', paddingVertical: 7, paddingHorizontal: 12 },
+  notificationBannerButtonText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
+  dataErrorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FCA5A5',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  dataErrorBannerText: { color: '#991B1B', fontSize: 12, fontWeight: '600', textAlign: 'center' },
 });

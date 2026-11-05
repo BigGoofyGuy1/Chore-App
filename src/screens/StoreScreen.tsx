@@ -16,6 +16,7 @@ import {
 } from '@react-native-firebase/firestore';
 import { PointsLog, Profile, Redemption, Reward } from '../types';
 import { RewardCard } from '../components/RewardCard';
+import { snapshotExists } from '../utils/firestoreSnapshot';
 
 interface StoreScreenProps {
   profile: Profile;
@@ -191,7 +192,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         const logRef = doc(collection(db, 'pointsLogs'));
 
         const memberSnap = await transaction.get(memberRef);
-        if (!memberSnap.exists) throw 'Member does not exist!';
+        if (!snapshotExists(memberSnap)) throw 'Member does not exist!';
 
         const currentPoints = ((memberSnap.data() as Profile).points || 0);
         const requestedDelta = direction === 'add' ? rawPoints : -rawPoints;
@@ -244,8 +245,8 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
                 const rewardRef = doc(collection(db, 'rewards'), reward.id);
                 const memberSnap = await transaction.get(memberRef);
                 const rewardSnap = await transaction.get(rewardRef);
-                if (!memberSnap.exists) throw new Error('Member does not exist.');
-                if (!rewardSnap.exists) throw new Error('Reward is no longer available.');
+                if (!snapshotExists(memberSnap)) throw new Error('Member does not exist.');
+                if (!snapshotExists(rewardSnap)) throw new Error('Reward is no longer available.');
 
                 const latestReward = { id: rewardSnap.id, ...rewardSnap.data() } as Reward;
                 if (latestReward.familyCode !== profile.familyCode) {
@@ -294,14 +295,14 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
       await runTransaction(db, async transaction => {
         const redemptionRef = doc(collection(db, 'redemptions'), redemption.id);
         const redemptionSnap = await transaction.get(redemptionRef);
-        if (!redemptionSnap.exists) throw new Error('Request not found.');
+        if (!snapshotExists(redemptionSnap)) throw new Error('Request not found.');
 
         const latest = redemptionSnap.data() as Redemption;
         if (latest.status !== 'pending') throw new Error('Request already decided.');
 
         const memberRef = doc(collection(db, 'members'), latest.requesterUid);
         const memberSnap = await transaction.get(memberRef);
-        if (!memberSnap.exists) throw new Error('Member not found.');
+        if (!snapshotExists(memberSnap)) throw new Error('Member not found.');
 
         const currentPoints = ((memberSnap.data() as Profile).points || 0);
         const cost = Math.abs(latest.points || 0);
@@ -351,7 +352,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
             await runTransaction(db, async transaction => {
               const redemptionRef = doc(collection(db, 'redemptions'), redemption.id);
               const redemptionSnap = await transaction.get(redemptionRef);
-              if (!redemptionSnap.exists) throw new Error('Request not found.');
+              if (!snapshotExists(redemptionSnap)) throw new Error('Request not found.');
               const latest = redemptionSnap.data() as Redemption;
               if (latest.status !== 'pending') throw new Error('Request already decided.');
 

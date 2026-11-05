@@ -6,10 +6,11 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { db, storage } from '../firebase';
 import { Chore, Profile } from '../types';
-import { sendPushNotification, triggerHapticSuccess } from '../utils/sendPushNotification';
+import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import { namesMatch } from '../utils/nameMatch';
 import { buildWeeklyConsistency, dateKey } from '../utils/schedule';
-import { notifyChoreSubmitted } from '../utils/callableFunctions';
+import { notifyChoreDecision, notifyChoreSubmitted } from '../utils/callableFunctions';
+import { snapshotExists } from '../utils/firestoreSnapshot';
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -25,7 +26,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
     return runTransaction(db, async (transaction) => {
       const memberRef = doc(collection(db, "members"), memberUid);
       const memberSnap = await transaction.get(memberRef);
-      if (!memberSnap.exists) throw new Error("Member does not exist.");
+      if (!snapshotExists(memberSnap)) throw new Error("Member does not exist.");
 
       const member = { uid: memberSnap.id, ...memberSnap.data() } as Profile;
       const now = new Date();
@@ -44,7 +45,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
           `weekly_consistency_${memberUid}_${current.weekKey}`
         );
         const bonusLogSnap = await transaction.get(bonusLogRef);
-        if (!bonusLogSnap.exists) {
+        if (!snapshotExists(bonusLogSnap)) {
           transaction.update(memberRef, {
             weeklyConsistency: nextConsistency,
             points: (member.points || 0) + current.bonusPoints,
@@ -77,7 +78,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         const choreRef = doc(collection(db, "chores"), chore.id);
         const logRef = doc(collection(db, "pointsLogs"), `chore_approved_${chore.id}`);
         const choreSnap = await transaction.get(choreRef);
-        if (!choreSnap.exists) throw new Error("Chore does not exist.");
+        if (!snapshotExists(choreSnap)) throw new Error("Chore does not exist.");
 
         const latestChore = { id: choreSnap.id, ...choreSnap.data() } as Chore;
         if (latestChore.status !== "submitted") {
@@ -101,7 +102,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
 
         const memberRef = doc(collection(db, "members"), childMember.uid);
         const memberSnap = await transaction.get(memberRef);
-        if (!memberSnap.exists) throw new Error("Member does not exist!");
+        if (!snapshotExists(memberSnap)) throw new Error("Member does not exist!");
 
         const latestMember = { uid: memberSnap.id, ...memberSnap.data() } as Profile;
         if (latestMember.familyCode !== profile.familyCode) {
@@ -135,19 +136,25 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         ? 0
         : await recordConsistencyDay(approval.member.uid);
 
-      if (approval.member.pushToken) {
-        sendPushNotification(
-          approval.member.pushToken,
-          "Chore Approved! ✅",
-          consistencyBonus
-            ? `${approval.title} was approved. You earned ${approval.points} points plus a ${consistencyBonus}-point consistency bonus!`
-            : `${approval.title} was approved. You earned ${approval.points} points!`
+      let notificationWarning: string | null = null;
+      try {
+        await notifyChoreDecision(chore.id, consistencyBonus);
+      } catch (notificationError) {
+        notificationWarning = getErrorMessage(
+          notificationError,
+          "The child notification could not be sent."
         );
+        console.warn("Approval notification failed:", notificationError);
       }
 
       triggerHapticSuccess();
-      return true;
-    } catch (error: unknown) {
+      if (notificationWarning) {
+        Alert.alert(
+          "Chore Approved",
+          "Points were saved, but the child notification failed: " + notificationWarning
+        );
+      }
+      return true;    } catch (error: unknown) {
       console.error("Approve Error:", error);
       Alert.alert("Error", "Approve failed: " + getErrorMessage(error, "Unknown error"));
       return false;
@@ -171,19 +178,23 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         feedback: normalizedFeedback,
       });
 
-      const recipientUid = chore.completedByUid || chore.assignedToUid;
-      const member = recipientUid
-        ? familyMembers.find((candidate) => candidate.uid === recipientUid)
-        : familyMembers.find((candidate) => namesMatch(candidate.displayName, chore.completedBy || chore.assignedTo));
-      if (member?.pushToken) {
-        sendPushNotification(
-          member.pushToken,
-          "Chore Needs Another Try",
-          `${chore.title}: ${normalizedFeedback}`
+      let notificationWarning: string | null = null;
+      try {
+        await notifyChoreDecision(chore.id);
+      } catch (notificationError) {
+        notificationWarning = getErrorMessage(
+          notificationError,
+          "The child notification could not be sent."
+        );
+        console.warn("Redo notification failed:", notificationError);
+      }
+      if (notificationWarning) {
+        Alert.alert(
+          "Chore Sent Back",
+          "Your feedback was saved, but the child notification failed: " + notificationWarning
         );
       }
-      return true;
-    } catch (error: unknown) {
+      return true;    } catch (error: unknown) {
       console.error("Redo Error:", error);
       Alert.alert("Redo Failed", getErrorMessage(error, "Unable to send feedback."));
       return false;
@@ -198,7 +209,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
     if (!res.granted) { Alert.alert("Required", "Access to photos is needed to upload proof."); return; }
     
     const picker = await ImagePicker.launchImageLibraryAsync({ 
-      mediaTypes: ImagePicker.MediaTypeOptions.Images, 
+      mediaTypes: ['images'],
       allowsMultipleSelection: true, 
       quality: 0.7 
     });
@@ -249,11 +260,24 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       await updateDoc(doc(collection(db, "chores"), chore.id), updateData);
 
       // 6. Notify parents without exposing their device tokens to the child.
-      notifyChoreSubmitted(chore.id).catch((error) => {
-        console.warn("Parent notification failed:", error);
-      });
+      let parentNotificationWarning: string | null = null;
+      try {
+        await notifyChoreSubmitted(chore.id);
+      } catch (notificationError) {
+        parentNotificationWarning = getErrorMessage(
+          notificationError,
+          "The parent notification could not be sent."
+        );
+        console.warn("Parent notification failed:", notificationError);
+      }
 
       triggerHapticSuccess();
+      if (parentNotificationWarning) {
+        Alert.alert(
+          "Chore Submitted",
+          "Your proof was saved, but the parent notification failed: " + parentNotificationWarning
+        );
+      }
       return true;
     } catch (error: unknown) {
       console.error("Upload Error:", error);

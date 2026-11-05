@@ -17,6 +17,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/rewards/$(rewardId);
     }
 
+    function routineRef(routineId) {
+      return /databases/$(database)/documents/routines/$(routineId);
+    }
+
     function isKnownMember() {
       return isSignedIn() && exists(memberRef(request.auth.uid));
     }
@@ -84,12 +88,16 @@ service cloud.firestore {
     }
 
     function validPrivateMemberData(data) {
-      return data.keys().hasOnly(["familyCode", "pushToken", "updatedAt"]) &&
-        data.keys().hasAll(["familyCode", "pushToken", "updatedAt"]) &&
+      return data.keys().hasOnly(["familyCode", "pushToken", "fcmToken", "updatedAt"]) &&
+        data.keys().hasAll(["familyCode", "updatedAt"]) &&
+        data.keys().hasAny(["pushToken", "fcmToken"]) &&
         data.familyCode == myFamilyCode() &&
-        data.pushToken is string &&
-        data.pushToken.size() > 0 &&
-        data.pushToken.size() <= 256 &&
+        (!data.keys().hasAny(["pushToken"]) || (
+          data.pushToken is string && data.pushToken.size() > 0 && data.pushToken.size() <= 256
+        )) &&
+        (!data.keys().hasAny(["fcmToken"]) || (
+          data.fcmToken is string && data.fcmToken.size() > 0 && data.fcmToken.size() <= 4096
+        )) &&
         data.updatedAt == request.time;
     }
 
@@ -201,6 +209,102 @@ service cloud.firestore {
         data.schedule.minute is int &&
         data.schedule.minute >= 0 &&
         data.schedule.minute <= 59;
+    }
+
+    function validRoutineData(data) {
+      return data.keys().hasOnly([
+          "title",
+          "familyCode",
+          "assignedToUid",
+          "assignedToName",
+          "timeOfDay",
+          "weekdays",
+          "items",
+          "active",
+          "createdAt",
+          "updatedAt",
+          "createdByUid",
+          "createdByName"
+        ]) &&
+        data.familyCode == myFamilyCode() &&
+        data.title is string &&
+        data.title.size() > 0 &&
+        data.title.size() <= 80 &&
+        data.assignedToUid is string &&
+        isMemberInFamily(data.assignedToUid, data.familyCode) &&
+        data.assignedToName is string &&
+        data.assignedToName.size() > 0 &&
+        data.assignedToName.size() <= 120 &&
+        data.timeOfDay in ["morning", "after_school", "evening", "bedtime"] &&
+        data.weekdays is list &&
+        data.weekdays.size() > 0 &&
+        data.weekdays.size() <= 7 &&
+        data.items is list &&
+        data.items.size() > 0 &&
+        data.items.size() <= 30 &&
+        data.active is bool;
+    }
+
+    function validRoutineCompletionData(data) {
+      return data.keys().hasOnly([
+          "routineId",
+          "familyCode",
+          "assignedToUid",
+          "dateKey",
+          "completedItemIds",
+          "updatedAt",
+          "updatedByUid"
+        ]) &&
+        data.familyCode == myFamilyCode() &&
+        data.routineId is string &&
+        exists(routineRef(data.routineId)) &&
+        get(routineRef(data.routineId)).data.familyCode == data.familyCode &&
+        get(routineRef(data.routineId)).data.assignedToUid == data.assignedToUid &&
+        data.assignedToUid is string &&
+        isMemberInFamily(data.assignedToUid, data.familyCode) &&
+        data.dateKey is string &&
+        data.dateKey.size() == 10 &&
+        data.completedItemIds is list &&
+        data.completedItemIds.size() <= 30 &&
+        data.updatedAt == request.time &&
+        data.updatedByUid == request.auth.uid;
+    }
+
+    function validCalendarEventData(data) {
+      return data.keys().hasOnly([
+          "title",
+          "familyCode",
+          "startAt",
+          "endAt",
+          "allDay",
+          "repeat",
+          "assignedToUids",
+          "category",
+          "location",
+          "notes",
+          "createdAt",
+          "updatedAt",
+          "createdByUid",
+          "createdByName"
+        ]) &&
+        data.familyCode == myFamilyCode() &&
+        data.title is string &&
+        data.title.size() > 0 &&
+        data.title.size() <= 120 &&
+        data.startAt is timestamp &&
+        data.endAt is timestamp &&
+        data.endAt > data.startAt &&
+        data.allDay is bool &&
+        data.repeat in ["none", "daily", "weekly", "monthly"] &&
+        data.assignedToUids is list &&
+        data.assignedToUids.size() <= 20 &&
+        data.category is string &&
+        data.category.size() > 0 &&
+        data.category.size() <= 40 &&
+        data.location is string &&
+        data.location.size() <= 160 &&
+        data.notes is string &&
+        data.notes.size() <= 500;
     }
 
     function validRedemptionCreate() {
@@ -319,6 +423,44 @@ service cloud.firestore {
         resource.data.familyCode == myFamilyCode() &&
         request.resource.data.familyCode == resource.data.familyCode &&
         validTemplateData(request.resource.data);
+      allow delete: if isParent() && resource.data.familyCode == myFamilyCode();
+    }
+
+    match /routines/{routineId} {
+      allow read: if isFamilyDocument(resource.data.familyCode) &&
+        (isParent() || resource.data.assignedToUid == request.auth.uid);
+      allow create: if isParent() && validRoutineData(request.resource.data);
+      allow update: if isParent() &&
+        resource.data.familyCode == myFamilyCode() &&
+        request.resource.data.familyCode == resource.data.familyCode &&
+        validRoutineData(request.resource.data);
+      allow delete: if isParent() && resource.data.familyCode == myFamilyCode();
+    }
+
+    match /routineCompletions/{completionId} {
+      allow read: if isFamilyDocument(resource.data.familyCode) &&
+        (isParent() || resource.data.assignedToUid == request.auth.uid);
+      allow create: if isKnownMember() &&
+        validRoutineCompletionData(request.resource.data) &&
+        (isParent() || request.resource.data.assignedToUid == request.auth.uid);
+      allow update: if isKnownMember() &&
+        resource.data.familyCode == myFamilyCode() &&
+        request.resource.data.familyCode == resource.data.familyCode &&
+        request.resource.data.routineId == resource.data.routineId &&
+        request.resource.data.assignedToUid == resource.data.assignedToUid &&
+        request.resource.data.dateKey == resource.data.dateKey &&
+        validRoutineCompletionData(request.resource.data) &&
+        (isParent() || resource.data.assignedToUid == request.auth.uid);
+      allow delete: if isParent() && resource.data.familyCode == myFamilyCode();
+    }
+
+    match /calendarEvents/{eventId} {
+      allow read: if isFamilyDocument(resource.data.familyCode);
+      allow create: if isParent() && validCalendarEventData(request.resource.data);
+      allow update: if isParent() &&
+        resource.data.familyCode == myFamilyCode() &&
+        request.resource.data.familyCode == resource.data.familyCode &&
+        validCalendarEventData(request.resource.data);
       allow delete: if isParent() && resource.data.familyCode == myFamilyCode();
     }
 

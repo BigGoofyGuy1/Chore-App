@@ -15,13 +15,13 @@ import {
   addDoc,
   collection,
   doc,
-  getDoc,
   serverTimestamp,
-  setDoc,
+  writeBatch,
 } from '@react-native-firebase/firestore';
 import { db, timestampFromDate } from '../firebase';
 import { ChoreSchedule, ChoreTemplate, Profile, Weekday } from '../types';
-import { sendPushNotification, triggerHapticSuccess } from '../utils/sendPushNotification';
+import { notifyChoreAssigned } from '../utils/callableFunctions';
+import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import { dateKey, formatSchedule, nextScheduledDate, WEEKDAY_LABELS } from '../utils/schedule';
 
 interface AssignScreenProps {
@@ -31,9 +31,6 @@ interface AssignScreenProps {
 }
 
 type ScheduleMode = 'once' | 'weekdays';
-
-const formatDateTime = (date: Date) =>
-  `${date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} at ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error && error.message ? error.message : 'Unknown error occurred.';
@@ -149,12 +146,13 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     setSaving(true);
     try {
       const schedule = buildSchedule();
-      let templateId = selectedTemplateId;
       const shouldCreateTemplate = !selectedTemplateId && (saveAsTemplate || scheduleMode === 'weekdays');
+      const templateRef = shouldCreateTemplate ? doc(collection(db, 'choreTemplates')) : null;
+      const templateId = selectedTemplateId || templateRef?.id || null;
+      const followingDueAt = nextScheduledDate(schedule, dueAt, false);
 
-      if (shouldCreateTemplate) {
-        const followingDueAt = nextScheduledDate(schedule, dueAt, false);
-        const templateRef = await addDoc(collection(db, 'choreTemplates'), {
+      const templateData = templateRef
+        ? {
           title: title.trim(),
           description: desc.trim(),
           points,
@@ -171,9 +169,8 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           updatedAt: serverTimestamp(),
           createdByUid: profile.uid,
           createdByName: profile.displayName,
-        });
-        templateId = templateRef.id;
-      }
+        }
+        : null;
 
       const choreData = {
         title: title.trim(),
@@ -195,38 +192,44 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         scheduledDate: dateKey(dueAt),
       };
 
-      if (shouldCreateTemplate && templateId && scheduleMode === 'weekdays') {
-        const occurrenceRef = doc(collection(db, 'chores'), `${templateId}_${dateKey(dueAt)}`);
-        const existingOccurrence = await getDoc(occurrenceRef);
-        if (existingOccurrence.exists) throw new Error('That scheduled chore already exists.');
-        await setDoc(occurrenceRef, choreData);
+      let createdChoreId = '';
+      if (templateRef && templateData && templateId) {
+        const choreRef = scheduleMode === 'weekdays'
+          ? doc(collection(db, 'chores'), `${templateId}_${dateKey(dueAt)}`)
+          : doc(collection(db, 'chores'));
+        const batch = writeBatch(db);
+        batch.set(templateRef, templateData);
+        batch.set(choreRef, choreData);
+        await batch.commit();
+        createdChoreId = choreRef.id;
       } else {
-        await addDoc(collection(db, 'chores'), choreData);
+        const choreRef = await addDoc(collection(db, 'chores'), choreData);
+        createdChoreId = choreRef.id;
       }
 
-      if (isBounty) {
-        familyMembers
-          .filter((member) => member.role === 'child' && member.pushToken)
-          .forEach((member) => {
-            sendPushNotification(member.pushToken!, 'New Bounty!', `${title.trim()} is worth ${points} points.`);
-          });
-      } else if (target!.pushToken) {
-        sendPushNotification(
-          target!.pushToken!,
-          scheduleMode === 'weekdays' ? 'New Chore Routine' : 'New Chore Assigned',
-          `${title.trim()} is due ${formatDateTime(dueAt)}.`
-        );
+      let notificationWarning: string | null = null;
+      try {
+        const delivery = await notifyChoreAssigned(createdChoreId);
+        if (delivery.failed > 0) {
+          notificationWarning = `${delivery.failed} device${delivery.failed === 1 ? '' : 's'} rejected the push.`;
+        }
+      } catch (notificationError) {
+        notificationWarning = getErrorMessage(notificationError);
+        console.warn('Assignment notification failed:', notificationError);
       }
 
       triggerHapticSuccess();
       const successTitle = title.trim();
       const successMode = scheduleMode;
+      const successMessage = successMode === 'weekdays'
+        ? `${successTitle} will repeat on ${formatSchedule(schedule)}.`
+        : `${successTitle} was assigned successfully.`;
       resetForm();
       Alert.alert(
         successMode === 'weekdays' ? 'Routine Scheduled' : 'Chore Assigned',
-        successMode === 'weekdays'
-          ? `${successTitle} will repeat on ${formatSchedule(schedule)}.`
-          : `${successTitle} was assigned successfully.`
+        notificationWarning
+          ? `${successMessage}\n\nNotification not sent: ${notificationWarning}`
+          : successMessage
       );
     } catch (error: unknown) {
       console.error('Save Chore Error:', error);

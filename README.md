@@ -2,6 +2,8 @@
 
 A family chore app for assigning work, earning rewards, and submitting photo proof. The mobile client uses Expo 57 and React Native Firebase; Cloud Functions own family creation and invite membership changes.
 
+The family planner also supports parent-managed daily routines and a shared schedule. Children can complete their own routine checklist from Today, while every family member can view schedule events in day, week, or month views.
+
 ## Requirements
 
 - Node.js 22 (matches the Cloud Functions runtime)
@@ -42,6 +44,24 @@ npm run android
 
 Expo Go is not supported because the app uses native React Native Firebase modules. Native Android files are generated from `app.json` and are intentionally not committed.
 
+## Parent web portal
+
+Parents can use the same verified email account and family data from a desktop browser. The web build automatically presents parents with a desktop portal for reviewing work, assigning chores, managing rewards, viewing family members, and changing parent settings.
+
+Run it locally:
+
+```bash
+npm run web
+```
+
+Build and publish it with Firebase Hosting:
+
+```bash
+npm run deploy:web
+```
+
+The production files are generated in `dist/`. Firebase Hosting is configured as a single-page app so refreshing the portal continues to load the Expo web client.
+
 ## Account and family flow
 
 - A parent registers with email/password, verifies the email, then creates a family.
@@ -64,6 +84,8 @@ The `preview` profile produces an internally distributed APK for sideloading. Th
 - Proof photos: `choreProofs/{familyCode}/{choreId}/{fileName}`
 - Private device tokens: `memberPrivate/{uid}`
 - Public family membership: `members/{uid}`
+- Daily routine templates and progress: `routines/{routineId}` and `routineCompletions/{routineId_memberUid_date}`
+- Shared family schedule: `calendarEvents/{eventId}`
 - Callable membership operations: `functions/index.js`
 
 Parents can read all family chores and proof photos. Children can read their assigned chores, legacy name-assigned chores, and unclaimed bounties; sibling chores, sibling proofs, templates, and sibling push tokens are denied by the backend rules.

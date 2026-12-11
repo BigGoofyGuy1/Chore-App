@@ -1497,22 +1497,63 @@ exports.materializeChoreTemplates = functions.pubsub
   .timeZone(DEFAULT_TIMEZONE)
   .onRun(async () => materializeActiveChoreTemplates());
 
+// Archive approved one-off chores once they are a couple of days old so the
+// apps stop loading every chore ever approved. Points history lives in
+// pointsLogs and is untouched; archived chores remain in Firestore.
+const APPROVED_CHORE_ARCHIVE_AFTER_DAYS = 2;
+
+async function archiveApprovedOneOffChores() {
+  const cutoffMillis = Date.now() - APPROVED_CHORE_ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  const snap = await db
+    .collection("chores")
+    .where("status", "==", "approved")
+    .where("archivedAt", "==", null)
+    .get();
+
+  const stale = snap.docs.filter((docSnap) => {
+    const data = docSnap.data() || {};
+    const repeat = data.repeat || "none";
+    // Repeating chores are archived by rollRepeatingChores when they roll over.
+    if (repeat !== "none") return false;
+    const completedAt = data.completedAt?.toMillis ? data.completedAt.toMillis() : null;
+    // Approved with no completion time: treat as stale.
+    return completedAt === null || completedAt < cutoffMillis;
+  });
+
+  const chunkSize = 400;
+  for (let i = 0; i < stale.length; i += chunkSize) {
+    const batch = db.batch();
+    stale.slice(i, i + chunkSize).forEach((docSnap) => {
+      batch.update(docSnap.ref, { archivedAt: FieldValue.serverTimestamp(), archived: true });
+    });
+    await batch.commit();
+  }
+
+  console.log(`Archived ${stale.length} approved one-off chores.`);
+  return null;
+}
+
+exports.archiveApprovedChores = functions.pubsub
+  .schedule("30 0 * * *")
+  .timeZone(DEFAULT_TIMEZONE)
+  .onRun(async () => archiveApprovedOneOffChores());
+
+// Recreates missing "chore_approved" points logs for the caller's own family.
+// Always scoped to the caller's family; any familyCode in the request is ignored.
 exports.backfillApprovalLogs = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
   }
 
   const member = await getMember(context.auth.uid);
-  if (!member || member.role !== "parent") {
+  if (!member || member.role !== "parent" || !member.familyCode) {
     throw new functions.https.HttpsError("permission-denied", "Parent access required.");
   }
 
-  const targetFamilyCode = normalizeName(data?.familyCode || member.familyCode).toLowerCase();
-  if (!targetFamilyCode) {
-    throw new functions.https.HttpsError("invalid-argument", "familyCode is required.");
-  }
+  const targetFamilyCode = member.familyCode;
 
   const approvedSnap = await db.collection("chores")
+    .where("familyCode", "==", targetFamilyCode)
     .where("status", "==", "approved")
     .get();
 
@@ -1550,11 +1591,12 @@ exports.backfillApprovalLogs = functions.https.onCall(async (data, context) => {
   let created = 0;
   let skipped = 0;
 
-  const docs = approvedSnap.docs.filter((doc) => doc.data()?.familyCode === targetFamilyCode);
+  const docs = approvedSnap.docs;
   const chunkSize = 400;
 
   for (let i = 0; i < docs.length; i += chunkSize) {
     const batch = db.batch();
+    let batchWrites = 0;
     const slice = docs.slice(i, i + chunkSize);
 
     slice.forEach((docSnap) => {
@@ -1565,17 +1607,19 @@ exports.backfillApprovalLogs = functions.https.onCall(async (data, context) => {
         return;
       }
 
-      const assignedUid = data.assignedToUid || memberByName.get(data.assignedTo)?.uid;
-      const memberRecord = assignedUid ? memberByUid.get(assignedUid) : null;
-      if (!assignedUid || !memberRecord) {
+      const recipientUid = data.completedByUid || data.assignedToUid ||
+        memberByName.get(data.completedBy || data.assignedTo)?.uid;
+      const memberRecord = recipientUid ? memberByUid.get(recipientUid) : null;
+      if (!recipientUid || !memberRecord) {
         skipped += 1;
         return;
       }
 
-      const logRef = db.collection("pointsLogs").doc();
+      // Same id the app uses on approval, so a rerun can never duplicate a log.
+      const logRef = db.collection("pointsLogs").doc(`chore_approved_${docSnap.id}`);
       batch.set(logRef, {
         familyCode: targetFamilyCode,
-        memberUid: assignedUid,
+        memberUid: recipientUid,
         memberName: memberRecord.displayName || data.assignedTo || "Unknown",
         pointsDelta: Number(data.points) || 0,
         note: `Chore approved: ${data.title || "Untitled"}`,
@@ -1588,9 +1632,10 @@ exports.backfillApprovalLogs = functions.https.onCall(async (data, context) => {
 
       existingChoreIds.add(docSnap.id);
       created += 1;
+      batchWrites += 1;
     });
 
-    if (created > 0) {
+    if (batchWrites > 0) {
       await batch.commit();
     }
   }

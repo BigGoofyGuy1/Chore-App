@@ -23,6 +23,8 @@ import { db } from '../firebase';
 import { Profile, Routine, RoutineItem, RoutineTimeOfDay, Weekday } from '../types';
 import { ROUTINE_TIME_LABELS } from '../utils/planner';
 import { WEEKDAY_LABELS } from '../utils/schedule';
+import { Avatar } from './Avatar';
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 
 interface RoutinePlannerProps {
   profile: Profile;
@@ -161,7 +163,7 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
         </View>
         {profile.role === 'parent' ? (
           <TouchableOpacity accessibilityRole="button" style={styles.addButton} onPress={openCreate}>
-            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Ionicons name="add" size={20} color={colors.white} />
             <Text style={styles.addButtonText}>New routine</Text>
           </TouchableOpacity>
         ) : null}
@@ -170,18 +172,21 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
       {routines.length ? routines.map((routine) => (
         <View key={routine.id} style={styles.card}>
           <View style={styles.cardHeader}>
+            <Avatar uid={routine.assignedToUid} name={routine.assignedToName} size={40} />
             <View style={styles.cardTitleWrap}>
-              <Text style={styles.period}>{ROUTINE_TIME_LABELS[routine.timeOfDay]}</Text>
+              <View style={styles.periodPill}>
+                <Text style={styles.period}>{ROUTINE_TIME_LABELS[routine.timeOfDay]}</Text>
+              </View>
               <Text style={styles.cardTitle}>{routine.title}</Text>
               <Text style={styles.cardMeta}>{routine.assignedToName} · {weekdaySummary(routine.weekdays)}</Text>
             </View>
             {profile.role === 'parent' ? (
               <View style={styles.actions}>
                 <TouchableOpacity accessibilityLabel={`Edit ${routine.title}`} accessibilityRole="button" style={styles.iconButton} onPress={() => openEdit(routine)}>
-                  <Ionicons name="pencil-outline" size={18} color="#2563EB" />
+                  <Ionicons name="pencil" size={18} color={colors.primaryDark} />
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityLabel={`Delete ${routine.title}`} accessibilityRole="button" style={styles.iconButton} onPress={() => removeRoutine(routine)}>
-                  <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                  <Ionicons name="trash-outline" size={18} color={colors.redo} />
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -197,7 +202,7 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
         </View>
       )) : (
         <View style={styles.emptyCard}>
-          <Ionicons name="sunny-outline" size={32} color="#94A3B8" />
+          <Ionicons name="sunny" size={34} color={colors.points} />
           <Text style={styles.emptyTitle}>No routines yet</Text>
           <Text style={styles.emptyText}>{profile.role === 'parent' ? 'Create a morning, after-school, evening, or bedtime checklist.' : 'A parent can add a routine for you.'}</Text>
         </View>
@@ -210,12 +215,12 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>{editingRoutine ? 'Edit routine' : 'New routine'}</Text>
                 <TouchableOpacity accessibilityLabel="Close routine editor" accessibilityRole="button" onPress={() => setEditorVisible(false)}>
-                  <Ionicons name="close" size={26} color="#475569" />
+                  <Ionicons name="close" size={26} color={colors.inkMuted} />
                 </TouchableOpacity>
               </View>
 
               <Text style={styles.label}>Routine name</Text>
-              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="School morning" maxLength={80} />
+              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="School morning" placeholderTextColor={placeholderColor} maxLength={80} />
 
               <Text style={styles.label}>For</Text>
               <View style={styles.chipRow}>
@@ -249,7 +254,7 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
 
               <Text style={styles.label}>Checklist items</Text>
               <Text style={styles.helper}>Enter one item per line. These reset every day.</Text>
-              <TextInput style={[styles.input, styles.multiline]} value={itemsText} onChangeText={setItemsText} multiline textAlignVertical="top" placeholder={'Wake up\nBrush your teeth\nMake your bed'} />
+              <TextInput style={[styles.input, styles.multiline]} value={itemsText} onChangeText={setItemsText} multiline textAlignVertical="top" placeholder={'Wake up\nBrush your teeth\nMake your bed'} placeholderTextColor={placeholderColor} />
 
               <TouchableOpacity accessibilityRole="button" disabled={saving} style={[styles.saveButton, saving && styles.disabled]} onPress={() => void saveRoutine()}>
                 <Text style={styles.saveButtonText}>{saving ? 'Saving…' : editingRoutine ? 'Save changes' : 'Create routine'}</Text>
@@ -266,45 +271,46 @@ const styles = StyleSheet.create({
   container: { width: '100%' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 },
   headerCopy: { flex: 1, paddingRight: 12 },
-  title: { color: '#0F172A', fontSize: 24, fontWeight: '800' },
-  subtitle: { color: '#64748B', fontSize: 14, lineHeight: 20, marginTop: 4 },
-  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#2563EB', borderRadius: 11, paddingVertical: 11, paddingHorizontal: 14 },
-  addButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginLeft: 5 },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 17, marginBottom: 12 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  cardTitleWrap: { flex: 1 },
-  period: { color: '#7C3AED', fontSize: 10, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
-  cardTitle: { color: '#0F172A', fontSize: 18, fontWeight: '800', marginTop: 3 },
-  cardMeta: { color: '#64748B', fontSize: 12, marginTop: 4 },
-  actions: { flexDirection: 'row', marginLeft: 12 },
-  iconButton: { width: 38, height: 38, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
-  itemsPreview: { borderTopWidth: 1, borderTopColor: '#F1F5F9', marginTop: 14, paddingTop: 9 },
-  previewRow: { flexDirection: 'row', alignItems: 'center', minHeight: 30 },
-  previewCheckbox: { width: 16, height: 16, borderRadius: 5, borderWidth: 1.5, borderColor: '#CBD5E1', marginRight: 9 },
-  previewLabel: { color: '#475569', fontSize: 14 },
-  emptyCard: { alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 30 },
-  emptyTitle: { color: '#0F172A', fontSize: 18, fontWeight: '800', marginTop: 10 },
-  emptyText: { color: '#64748B', textAlign: 'center', lineHeight: 20, marginTop: 5, maxWidth: 360 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
-  modalSheet: { maxHeight: '92%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  title: text.screenTitle,
+  subtitle: { ...text.meta, fontSize: 14, lineHeight: 20, marginTop: 2 },
+  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14 },
+  addButtonText: { color: colors.white, fontSize: 15, fontFamily: fonts.bodyHeavy, marginLeft: 4 },
+  card: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, marginBottom: 12, ...cardShadow },
+  cardHeader: { flexDirection: 'row', alignItems: 'flex-start' },
+  cardTitleWrap: { flex: 1, marginLeft: 12 },
+  periodPill: { alignSelf: 'flex-start', backgroundColor: colors.bountySoft, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 2 },
+  period: { fontFamily: fonts.bodyHeavy, color: colors.bountyInk, fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase' },
+  cardTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 20, marginTop: 4 },
+  cardMeta: { ...text.meta, marginTop: 2 },
+  actions: { flexDirection: 'row', marginLeft: 8 },
+  iconButton: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  itemsPreview: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 14, paddingTop: 8 },
+  previewRow: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
+  previewCheckbox: { width: 20, height: 20, borderRadius: 7, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, marginRight: 10 },
+  previewLabel: { fontFamily: fonts.bodyBold, color: colors.ink, fontSize: 15 },
+  emptyCard: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.lg, padding: 30, ...cardShadow },
+  emptyTitle: { ...text.sectionTitle, marginTop: 10 },
+  emptyText: { ...text.meta, fontSize: 14, textAlign: 'center', lineHeight: 20, marginTop: 4, maxWidth: 360 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(27,27,58,0.45)', justifyContent: 'flex-end' },
+  modalSheet: { maxHeight: '92%', backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
   modalContent: { padding: 22, paddingBottom: 42 },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
-  modalTitle: { color: '#0F172A', fontSize: 23, fontWeight: '800' },
-  label: { color: '#334155', fontSize: 13, fontWeight: '800', marginTop: 15, marginBottom: 7 },
-  helper: { color: '#94A3B8', fontSize: 12, marginTop: -3, marginBottom: 8 },
-  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 11, backgroundColor: '#FFFFFF', color: '#0F172A', fontSize: 15, paddingHorizontal: 13, paddingVertical: 12 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  modalTitle: text.screenTitle,
+  label: { ...text.label, marginTop: 16 },
+  helper: { ...text.meta, fontSize: 12, marginTop: -4, marginBottom: 8 },
+  input: field,
   multiline: { minHeight: 140 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
-  chip: { borderRadius: 999, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0', paddingVertical: 8, paddingHorizontal: 12, margin: 4 },
-  chipSelected: { backgroundColor: '#EFF6FF', borderColor: '#2563EB' },
-  chipText: { color: '#475569', fontSize: 13, fontWeight: '700' },
-  chipTextSelected: { color: '#1D4ED8' },
+  chip: { borderRadius: radii.pill, backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.line, minHeight: 40, justifyContent: 'center', paddingHorizontal: 13, margin: 4 },
+  chipSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  chipText: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted, fontSize: 14 },
+  chipTextSelected: { color: colors.primaryDark },
   dayRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayChip: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  dayChipSelected: { backgroundColor: '#2563EB' },
-  dayText: { color: '#64748B', fontWeight: '800' },
-  dayTextSelected: { color: '#FFFFFF' },
-  saveButton: { backgroundColor: '#2563EB', borderRadius: 12, alignItems: 'center', paddingVertical: 14, marginTop: 24 },
-  saveButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  dayChip: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  dayChipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  dayText: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted },
+  dayTextSelected: { color: colors.white },
+  saveButton: { backgroundColor: colors.primary, borderRadius: 16, alignItems: 'center', justifyContent: 'center', minHeight: 52, marginTop: 24 },
+  saveButtonText: { color: colors.white, fontSize: 18, fontFamily: fonts.displayBold },
   disabled: { opacity: 0.55 },
 });

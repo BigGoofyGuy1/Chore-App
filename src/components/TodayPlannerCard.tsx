@@ -6,6 +6,7 @@ import { collection, doc, serverTimestamp, setDoc } from '@react-native-firebase
 import { db } from '../firebase';
 import { CalendarEvent, Profile, Routine, RoutineCompletion } from '../types';
 import { dateKey } from '../utils/schedule';
+import { cardShadow, colors, fonts, radii, text } from '../theme';
 import {
   completionDocumentId,
   EVENT_CATEGORY_COLORS,
@@ -117,7 +118,7 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
                   onPress={() => void toggleItem(routine, item.id)}
                 >
                   <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                    {checked ? <Ionicons name="checkmark" size={16} color="#FFFFFF" /> : null}
+                    {checked ? <Ionicons name="checkmark" size={16} color={colors.white} /> : null}
                   </View>
                   <Text style={[styles.itemLabel, checked && styles.itemLabelChecked]}>{item.label}</Text>
                 </TouchableOpacity>
@@ -152,25 +153,25 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
 const styles = StyleSheet.create({
   wrapper: { marginTop: 18 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 },
-  eyebrow: { color: '#64748B', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  title: { color: '#0F172A', fontSize: 20, fontWeight: '800', marginTop: 3 },
-  link: { color: '#2563EB', fontSize: 13, fontWeight: '700' },
-  routineCard: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 16, marginBottom: 10 },
+  eyebrow: text.eyebrow,
+  title: { ...text.sectionTitle, marginTop: 2 },
+  link: { color: colors.primaryDark, fontSize: 14, fontFamily: fonts.bodyHeavy, paddingVertical: 8 },
+  routineCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, marginBottom: 10, ...cardShadow },
   routineHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  routinePeriod: { color: '#7C3AED', fontSize: 10, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
-  routineTitle: { color: '#0F172A', fontSize: 17, fontWeight: '800', marginTop: 2 },
-  progress: { color: '#2563EB', fontSize: 13, fontWeight: '800' },
-  itemRow: { flexDirection: 'row', alignItems: 'center', minHeight: 42, paddingVertical: 5 },
-  checkbox: { width: 25, height: 25, borderRadius: 8, borderWidth: 2, borderColor: '#CBD5E1', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
-  checkboxChecked: { backgroundColor: '#10B981', borderColor: '#10B981' },
-  itemLabel: { flex: 1, color: '#334155', fontSize: 15, fontWeight: '600' },
-  itemLabelChecked: { color: '#94A3B8', textDecorationLine: 'line-through' },
-  eventsSection: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 16 },
-  eventsTitle: { color: '#0F172A', fontSize: 16, fontWeight: '800', marginBottom: 9 },
+  routinePeriod: { fontFamily: fonts.bodyHeavy, color: colors.bountyInk, fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase' },
+  routineTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 19, marginTop: 2 },
+  progress: { fontFamily: fonts.displayBold, color: colors.done, fontSize: 15, backgroundColor: colors.doneSoft, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 3, overflow: 'hidden' },
+  itemRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 5 },
+  checkbox: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  checkboxChecked: { backgroundColor: colors.done, borderColor: colors.done },
+  itemLabel: { flex: 1, fontFamily: fonts.bodyBold, color: colors.ink, fontSize: 16 },
+  itemLabelChecked: { color: colors.inkMuted, textDecorationLine: 'line-through' },
+  eventsSection: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, ...cardShadow },
+  eventsTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 18, marginBottom: 6 },
   eventRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
-  eventDot: { width: 9, height: 9, borderRadius: 5, marginRight: 10 },
-  eventTime: { width: 74, color: '#475569', fontSize: 12, fontWeight: '700' },
+  eventDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
+  eventTime: { width: 78, fontFamily: fonts.bodyHeavy, color: colors.inkMuted, fontSize: 13 },
   eventCopy: { flex: 1 },
-  eventTitle: { color: '#0F172A', fontSize: 14, fontWeight: '700' },
-  eventLocation: { color: '#94A3B8', fontSize: 12, marginTop: 1 },
+  eventTitle: { fontFamily: fonts.bodyHeavy, color: colors.ink, fontSize: 15 },
+  eventLocation: { ...text.meta, fontSize: 12, marginTop: 1 },
 });

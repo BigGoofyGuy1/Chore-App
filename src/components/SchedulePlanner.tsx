@@ -33,6 +33,7 @@ import {
   startOfDay,
   startOfMonthGrid,
 } from '../utils/planner';
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 
 type CalendarView = 'day' | 'week' | 'month';
 
@@ -87,10 +88,10 @@ const EventCard: React.FC<EventCardProps> = ({ occurrence, familyMembers, canEdi
       {canEdit ? (
         <View style={styles.eventActions}>
           <TouchableOpacity accessibilityLabel={`Edit ${event.title}`} accessibilityRole="button" style={styles.iconButton} onPress={() => onEdit(event)}>
-            <Ionicons name="pencil-outline" size={17} color="#2563EB" />
+            <Ionicons name="pencil" size={17} color={colors.primaryDark} />
           </TouchableOpacity>
           <TouchableOpacity accessibilityLabel={`Delete ${event.title}`} accessibilityRole="button" style={styles.iconButton} onPress={() => onDelete(event)}>
-            <Ionicons name="trash-outline" size={17} color="#DC2626" />
+            <Ionicons name="trash-outline" size={17} color={colors.redo} />
           </TouchableOpacity>
         </View>
       ) : null}
@@ -278,13 +279,13 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
   return (
     <View style={styles.container}>
       <View style={styles.topRow}>
-        <View>
+        <View style={styles.topCopy}>
           <Text style={styles.title}>Family schedule</Text>
           <Text style={styles.subtitle}>Practices, games, school events, and appointments.</Text>
         </View>
         {profile.role === 'parent' ? (
           <TouchableOpacity accessibilityRole="button" style={styles.addButton} onPress={() => openCreate()}>
-            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Ionicons name="add" size={20} color={colors.white} />
             <Text style={styles.addButtonText}>New event</Text>
           </TouchableOpacity>
         ) : null}
@@ -299,12 +300,12 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
       </View>
 
       <View style={styles.rangeHeader}>
-        <TouchableOpacity accessibilityLabel="Previous date range" accessibilityRole="button" style={styles.rangeButton} onPress={() => moveRange(-1)}><Ionicons name="chevron-back" size={21} color="#334155" /></TouchableOpacity>
+        <TouchableOpacity accessibilityLabel="Previous date range" accessibilityRole="button" style={styles.rangeButton} onPress={() => moveRange(-1)}><Ionicons name="chevron-back" size={22} color={colors.primaryDark} /></TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" onPress={() => setAnchorDate(new Date())}>
           <Text style={styles.rangeTitle}>{rangeTitle}</Text>
           <Text style={styles.todayLink}>Jump to today</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityLabel="Next date range" accessibilityRole="button" style={styles.rangeButton} onPress={() => moveRange(1)}><Ionicons name="chevron-forward" size={21} color="#334155" /></TouchableOpacity>
+        <TouchableOpacity accessibilityLabel="Next date range" accessibilityRole="button" style={styles.rangeButton} onPress={() => moveRange(1)}><Ionicons name="chevron-forward" size={22} color={colors.primaryDark} /></TouchableOpacity>
       </View>
 
       {view === 'day' ? renderDayEvents(anchorDate) : null}
@@ -337,17 +338,17 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
             <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>{editingEvent ? 'Edit event' : 'New event'}</Text>
-                <TouchableOpacity accessibilityLabel="Close event editor" accessibilityRole="button" onPress={() => setEditorVisible(false)}><Ionicons name="close" size={26} color="#475569" /></TouchableOpacity>
+                <TouchableOpacity accessibilityLabel="Close event editor" accessibilityRole="button" onPress={() => setEditorVisible(false)}><Ionicons name="close" size={26} color={colors.inkMuted} /></TouchableOpacity>
               </View>
 
               <Text style={styles.label}>Event title</Text>
-              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Band practice" maxLength={120} />
+              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Band practice" placeholderTextColor={placeholderColor} maxLength={120} />
 
               <Text style={styles.label}>Date</Text>
-              <TextInput accessibilityHint="Use year-month-day format" style={styles.input} value={eventDate} onChangeText={setEventDate} placeholder="2026-09-28" autoCapitalize="none" />
+              <TextInput accessibilityHint="Use year-month-day format" style={styles.input} value={eventDate} onChangeText={setEventDate} placeholder="2026-09-28" placeholderTextColor={placeholderColor} autoCapitalize="none" />
 
               <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: allDay }} style={styles.checkRow} onPress={() => setAllDay((current) => !current)}>
-                <View style={[styles.checkbox, allDay && styles.checkboxChecked]}>{allDay ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}</View>
+                <View style={[styles.checkbox, allDay && styles.checkboxChecked]}>{allDay ? <Ionicons name="checkmark" size={15} color={colors.white} /> : null}</View>
                 <Text style={styles.checkLabel}>All-day event</Text>
               </TouchableOpacity>
 
@@ -370,9 +371,9 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
               <View style={styles.chipRow}>{familyMembers.map((member) => { const selected = assignedToUids.includes(member.uid); return <TouchableOpacity key={member.uid} accessibilityRole="button" accessibilityState={{ selected }} style={[styles.chip, selected && styles.chipSelected]} onPress={() => toggleAssignee(member.uid)}><Text style={[styles.chipText, selected && styles.chipTextSelected]}>{member.displayName}</Text></TouchableOpacity>; })}</View>
 
               <Text style={styles.label}>Location</Text>
-              <TextInput style={styles.input} value={location} onChangeText={setLocation} placeholder="School gym" maxLength={160} />
+              <TextInput style={styles.input} value={location} onChangeText={setLocation} placeholder="School gym" placeholderTextColor={placeholderColor} maxLength={160} />
               <Text style={styles.label}>Notes</Text>
-              <TextInput style={[styles.input, styles.notesInput]} value={notes} onChangeText={setNotes} placeholder="Bring uniform and water bottle" multiline textAlignVertical="top" maxLength={500} />
+              <TextInput style={[styles.input, styles.notesInput]} value={notes} onChangeText={setNotes} placeholder="Bring uniform and water bottle" placeholderTextColor={placeholderColor} multiline textAlignVertical="top" maxLength={500} />
 
               <TouchableOpacity accessibilityRole="button" disabled={saving} style={[styles.saveButton, saving && styles.disabled]} onPress={() => void saveEvent()}><Text style={styles.saveButtonText}>{saving ? 'Saving…' : editingEvent ? 'Save changes' : 'Create event'}</Text></TouchableOpacity>
             </ScrollView>
@@ -386,67 +387,68 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
 const styles = StyleSheet.create({
   container: { width: '100%' },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: '#0F172A', fontSize: 24, fontWeight: '800' },
-  subtitle: { color: '#64748B', fontSize: 14, marginTop: 4 },
-  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#2563EB', borderRadius: 11, paddingVertical: 11, paddingHorizontal: 14, marginLeft: 12 },
-  addButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginLeft: 5 },
-  viewSwitch: { flexDirection: 'row', alignSelf: 'center', backgroundColor: '#E2E8F0', borderRadius: 11, padding: 3, marginTop: 18 },
-  viewOption: { borderRadius: 9, paddingVertical: 8, paddingHorizontal: 20 },
-  viewOptionSelected: { backgroundColor: '#FFFFFF' },
-  viewOptionText: { color: '#64748B', fontSize: 13, fontWeight: '700' },
-  viewOptionTextSelected: { color: '#0F172A' },
+  topCopy: { flex: 1 },
+  title: text.screenTitle,
+  subtitle: { ...text.meta, fontSize: 14, marginTop: 2 },
+  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14, marginLeft: 12 },
+  addButtonText: { color: colors.white, fontSize: 15, fontFamily: fonts.bodyHeavy, marginLeft: 4 },
+  viewSwitch: { flexDirection: 'row', alignSelf: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, padding: 4, marginTop: 18, ...cardShadow },
+  viewOption: { borderRadius: radii.pill, minHeight: 38, justifyContent: 'center', paddingHorizontal: 20 },
+  viewOptionSelected: { backgroundColor: colors.primarySoft },
+  viewOptionText: { color: colors.inkMuted, fontSize: 14, fontFamily: fonts.bodyHeavy },
+  viewOptionTextSelected: { color: colors.primaryDark },
   rangeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 18 },
-  rangeButton: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' },
-  rangeTitle: { color: '#0F172A', fontSize: 17, fontWeight: '800', textAlign: 'center' },
-  todayLink: { color: '#2563EB', fontSize: 11, fontWeight: '700', textAlign: 'center', marginTop: 2 },
-  daySection: { marginBottom: 17 },
-  dayHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 },
-  dayHeadingName: { color: '#0F172A', fontSize: 16, fontWeight: '800' },
-  dayHeadingDate: { color: '#64748B', fontSize: 12, fontWeight: '700' },
-  noEvents: { color: '#94A3B8', fontSize: 13, fontStyle: 'italic', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 15, marginBottom: 8 },
-  eventCard: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden', marginBottom: 8, minHeight: 88 },
-  eventStripe: { width: 6 },
-  eventCardCopy: { flex: 1, paddingVertical: 13, paddingHorizontal: 13 },
-  eventTime: { color: '#64748B', fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
-  eventTitle: { color: '#0F172A', fontSize: 16, fontWeight: '800', marginTop: 3 },
-  eventMeta: { color: '#64748B', fontSize: 12, marginTop: 4 },
-  eventNotes: { color: '#475569', fontSize: 12, lineHeight: 17, marginTop: 5 },
-  eventActions: { flexDirection: 'row', alignItems: 'flex-start', paddingTop: 10, paddingRight: 8 },
-  iconButton: { width: 34, height: 34, borderRadius: 9, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
-  monthGrid: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' },
-  monthWeekday: { width: '14.2857%', color: '#64748B', fontSize: 11, fontWeight: '800', textAlign: 'center', paddingVertical: 9, backgroundColor: '#F8FAFC' },
-  monthCell: { width: '14.2857%', minHeight: 61, alignItems: 'center', paddingVertical: 6, borderTopWidth: 1, borderColor: '#F1F5F9' },
-  monthCellMuted: { backgroundColor: '#FAFAFA' },
-  monthNumberWrap: { width: 25, height: 25, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  monthNumberToday: { backgroundColor: '#2563EB' },
-  monthNumber: { color: '#334155', fontSize: 12, fontWeight: '700' },
-  monthNumberMuted: { color: '#CBD5E1' },
-  monthNumberTodayText: { color: '#FFFFFF' },
+  rangeButton: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...cardShadow },
+  rangeTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 19, textAlign: 'center' },
+  todayLink: { color: colors.primaryDark, fontSize: 12, fontFamily: fonts.bodyHeavy, textAlign: 'center', marginTop: 1 },
+  daySection: { marginBottom: 16 },
+  dayHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 },
+  dayHeadingName: { fontFamily: fonts.display, color: colors.ink, fontSize: 18 },
+  dayHeadingDate: { ...text.meta, fontSize: 13 },
+  noEvents: { ...text.meta, fontStyle: 'italic', backgroundColor: colors.surface, borderRadius: radii.md, padding: 14, marginBottom: 8, opacity: 0.85 },
+  eventCard: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: colors.surface, borderRadius: radii.md, marginBottom: 8, minHeight: 84, padding: 10, ...cardShadow },
+  eventStripe: { width: 6, borderRadius: 3 },
+  eventCardCopy: { flex: 1, paddingVertical: 3, paddingHorizontal: 12 },
+  eventTime: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted, fontSize: 12, textTransform: 'capitalize' },
+  eventTitle: { fontFamily: fonts.bodyHeavy, color: colors.ink, fontSize: 17, marginTop: 2 },
+  eventMeta: { ...text.meta, fontSize: 13, marginTop: 3 },
+  eventNotes: { fontFamily: fonts.body, color: colors.inkMuted, fontSize: 13, lineHeight: 18, marginTop: 4 },
+  eventActions: { flexDirection: 'row', alignItems: 'flex-start' },
+  iconButton: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  monthGrid: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.surface, borderRadius: radii.lg, overflow: 'hidden', ...cardShadow },
+  monthWeekday: { width: '14.2857%', fontFamily: fonts.bodyHeavy, color: colors.inkMuted, fontSize: 12, textAlign: 'center', paddingVertical: 9, backgroundColor: colors.primarySoft },
+  monthCell: { width: '14.2857%', minHeight: 62, alignItems: 'center', paddingVertical: 6, borderTopWidth: 1, borderColor: colors.line },
+  monthCellMuted: { backgroundColor: colors.ground },
+  monthNumberWrap: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  monthNumberToday: { backgroundColor: colors.primary },
+  monthNumber: { fontFamily: fonts.bodyHeavy, color: colors.ink, fontSize: 13 },
+  monthNumberMuted: { color: colors.inkFaint },
+  monthNumberTodayText: { color: colors.white },
   monthDots: { flexDirection: 'row', marginTop: 5 },
-  monthDot: { width: 5, height: 5, borderRadius: 3, marginHorizontal: 1 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
-  modalSheet: { maxHeight: '94%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  monthDot: { width: 6, height: 6, borderRadius: 3, marginHorizontal: 1 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(27,27,58,0.45)', justifyContent: 'flex-end' },
+  modalSheet: { maxHeight: '94%', backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
   modalContent: { padding: 22, paddingBottom: 42 },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  modalTitle: { color: '#0F172A', fontSize: 23, fontWeight: '800' },
-  label: { color: '#334155', fontSize: 13, fontWeight: '800', marginTop: 15, marginBottom: 7 },
-  helper: { color: '#94A3B8', fontSize: 12, marginTop: -3, marginBottom: 7 },
-  input: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 11, backgroundColor: '#FFFFFF', color: '#0F172A', fontSize: 15, paddingHorizontal: 13, paddingVertical: 12 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  modalTitle: text.screenTitle,
+  label: { ...text.label, marginTop: 16 },
+  helper: { ...text.meta, fontSize: 12, marginTop: -4, marginBottom: 8 },
+  input: field,
   timeRow: { flexDirection: 'row' },
   timeField: { flex: 1 },
   timeSpacer: { width: 12 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
-  checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: '#CBD5E1', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  checkboxChecked: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  checkLabel: { color: '#334155', fontSize: 14, fontWeight: '700' },
+  checkRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16, minHeight: 44 },
+  checkbox: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkLabel: { fontFamily: fonts.bodyHeavy, color: colors.ink, fontSize: 15 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
-  chip: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0', paddingVertical: 8, paddingHorizontal: 12, margin: 4 },
-  chipSelected: { backgroundColor: '#EFF6FF', borderColor: '#2563EB' },
-  chipText: { color: '#475569', fontSize: 13, fontWeight: '700' },
-  chipTextSelected: { color: '#1D4ED8' },
-  categoryDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
-  notesInput: { minHeight: 85 },
-  saveButton: { backgroundColor: '#2563EB', borderRadius: 12, alignItems: 'center', paddingVertical: 14, marginTop: 24 },
-  saveButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  chip: { flexDirection: 'row', alignItems: 'center', borderRadius: radii.pill, backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.line, minHeight: 40, paddingHorizontal: 13, margin: 4 },
+  chipSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  chipText: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted, fontSize: 14 },
+  chipTextSelected: { color: colors.primaryDark },
+  categoryDot: { width: 10, height: 10, borderRadius: 5, marginRight: 6 },
+  notesInput: { minHeight: 90 },
+  saveButton: { backgroundColor: colors.primary, borderRadius: 16, alignItems: 'center', justifyContent: 'center', minHeight: 52, marginTop: 24 },
+  saveButtonText: { color: colors.white, fontSize: 18, fontFamily: fonts.displayBold },
   disabled: { opacity: 0.55 },
 });

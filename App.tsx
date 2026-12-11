@@ -29,6 +29,7 @@ import { useFamilyData } from "./src/hooks/useFamilyData";
 import { useChoreActions } from "./src/hooks/useChoreActions";
 import { clearChoreReminders, syncChoreReminders } from "./src/utils/choreReminders";
 import {
+  clearPrivatePushToken,
   getNotificationAccessState,
   openNotificationSettingsAsync,
   syncPrivatePushToken,
@@ -335,6 +336,9 @@ function AppContent() {
       setLoadingProfile(true);
       setSelectedChore(null);
       setProfile(null);
+      if (previousProfile?.uid) {
+        await clearPrivatePushToken(previousProfile.uid);
+      }
       await signOut(auth);
       Alert.alert("Signed Out");
     } catch (e: unknown) {

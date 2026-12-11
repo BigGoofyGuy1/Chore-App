@@ -23,7 +23,7 @@ const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; lab
 };
 
 const formatDate = (date: Date) =>
-  date.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 interface ChoreCardProps {
   chore: Chore;

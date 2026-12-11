@@ -102,4 +102,70 @@ describe('ParentDashboard', () => {
     fireEvent.press(getByLabelText('Open parent settings'));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
+
+  describe('removing family members', () => {
+    const kid: Profile = { uid: 'kid-1', displayName: 'Maya', role: 'child', familyCode: 'FAMILY1', points: 120 };
+    const otherParent: Profile = { uid: 'parent-2', displayName: 'Sam', role: 'parent', familyCode: 'FAMILY1', points: 0 };
+    const members = [parentProfile, otherParent, kid];
+
+    it('lets the family creator remove kids and other parents, but not themselves', async () => {
+      const { getByLabelText, queryByLabelText } = await render(
+        <FamilyScreen
+          profile={parentProfile}
+          familyMembers={members}
+          onSignOut={jest.fn()}
+          ownerUid={parentProfile.uid}
+          onRemoveMember={jest.fn().mockResolvedValue(undefined)}
+        />
+      );
+      expect(getByLabelText('Remove Maya from the family')).toBeOnTheScreen();
+      expect(getByLabelText('Remove Sam from the family')).toBeOnTheScreen();
+      expect(queryByLabelText('Remove Parent from the family')).toBeNull();
+    });
+
+    it('lets a second parent remove kids only', async () => {
+      const { getByLabelText, queryByLabelText } = await render(
+        <FamilyScreen
+          profile={otherParent}
+          familyMembers={members}
+          onSignOut={jest.fn()}
+          ownerUid={parentProfile.uid}
+          onRemoveMember={jest.fn().mockResolvedValue(undefined)}
+        />
+      );
+      expect(getByLabelText('Remove Maya from the family')).toBeOnTheScreen();
+      expect(queryByLabelText('Remove Parent from the family')).toBeNull();
+      expect(queryByLabelText('Remove Sam from the family')).toBeNull();
+    });
+
+    it('shows no remove buttons to kids', async () => {
+      const { queryByLabelText } = await render(
+        <FamilyScreen profile={kid} familyMembers={[kid]} onSignOut={jest.fn()} ownerUid={parentProfile.uid} />
+      );
+      expect(queryByLabelText(/Remove .* from the family/)).toBeNull();
+    });
+
+    it('asks before removing and then calls onRemoveMember', async () => {
+      const { Alert } = require('react-native');
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const onRemoveMember = jest.fn().mockResolvedValue(undefined);
+      const { getByLabelText } = await render(
+        <FamilyScreen
+          profile={parentProfile}
+          familyMembers={members}
+          onSignOut={jest.fn()}
+          ownerUid={parentProfile.uid}
+          onRemoveMember={onRemoveMember}
+        />
+      );
+      fireEvent.press(getByLabelText('Remove Maya from the family'));
+      expect(onRemoveMember).not.toHaveBeenCalled();
+      const [title, message, buttons] = alertSpy.mock.calls[0] as [string, string, { text: string; onPress?: () => void }[]];
+      expect(title).toBe('Remove Maya?');
+      expect(message).toContain('120 points');
+      buttons.find((button) => button.text === 'Remove')?.onPress?.();
+      expect(onRemoveMember).toHaveBeenCalledWith(kid);
+      alertSpy.mockRestore();
+    });
+  });
 });

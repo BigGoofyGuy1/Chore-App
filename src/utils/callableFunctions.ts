@@ -155,6 +155,20 @@ export function repairMyMembership() {
   return callPublicCallable<RepairMyMembershipResult>("repairMyMembershipApi");
 }
 
+export type RemoveFamilyMemberResult = {
+  removed: boolean;
+  displayName: string;
+  chores: number;
+  bountiesReopened: number;
+  schedules: number;
+  routines: number;
+  rewardRequests: number;
+};
+
+export function removeFamilyMember(memberUid: string) {
+  return callPublicCallable<RemoveFamilyMemberResult>("removeFamilyMemberApi", { memberUid });
+}
+
 export function notifyChoreSubmitted(choreId: string) {
   return callPublicCallable<PushDeliveryResult>("notifyChoreSubmittedApi", { choreId });
 }

@@ -165,11 +165,22 @@ export async function syncPrivatePushToken(
  * signs out stops receiving that family's notifications. Best effort: sign-out
  * must still work offline.
  */
-export async function clearPrivatePushToken(uid: string) {
+export async function clearPrivatePushToken(uid: string, timeoutMs = 4000) {
   if (Platform.OS === "web") return;
+  // Offline, the delete only settles once the phone reconnects, so don't let
+  // it hold up sign-out. If it never reaches the server, the next person to
+  // sign in on this phone takes the token over (releaseSharedPushTokens).
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await deleteDoc(doc(collection(db, "memberPrivate"), uid));
+    await Promise.race([
+      deleteDoc(doc(collection(db, "memberPrivate"), uid)),
+      new Promise<void>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Timed out clearing push token")), timeoutMs);
+      }),
+    ]);
   } catch (error) {
     console.warn("[notifications] could not clear push token on sign-out", error);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

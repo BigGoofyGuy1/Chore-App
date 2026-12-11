@@ -42,6 +42,7 @@ export const buildFamilySettings = (
   data?: Partial<FamilySettings> | null
 ): FamilySettings => ({
   familyCode,
+  ownerUid: data?.ownerUid ?? null,
   reminderSettings: normalizeReminderSettings(data?.reminderSettings),
   updatedAt: data?.updatedAt,
   updatedByUid: data?.updatedByUid ?? null,

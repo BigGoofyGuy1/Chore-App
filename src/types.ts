@@ -94,6 +94,7 @@ export type FamilyReminderSettings = {
 
 export type FamilySettings = {
   familyCode: string;
+  ownerUid?: string | null;
   reminderSettings: FamilyReminderSettings;
   updatedAt?: any;
   updatedByUid?: string | null;

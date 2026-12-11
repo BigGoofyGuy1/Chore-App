@@ -21,6 +21,7 @@ import {
   collection, 
   doc, 
   getDoc, 
+  onSnapshot,
 } from "@react-native-firebase/firestore";
 import { onAuthStateChanged, signOut } from "@react-native-firebase/auth";
 import type { User } from "@react-native-firebase/auth";
@@ -34,7 +35,11 @@ import {
   openNotificationSettingsAsync,
   syncPrivatePushToken,
 } from "./src/utils/notifications";
-import { migrateFamilyPrivateData, repairMyMembership } from "./src/utils/callableFunctions";
+import {
+  migrateFamilyPrivateData,
+  removeFamilyMember,
+  repairMyMembership,
+} from "./src/utils/callableFunctions";
 
 // Screens & Components
 import { AuthScreen } from "./src/screens/AuthScreen";
@@ -352,6 +357,45 @@ function AppContent() {
     }
   };
 
+  // A parent can remove this member from the family. When the server deletes
+  // our profile, sign this phone out instead of leaving it on a broken screen.
+  const profileUid = profile?.uid;
+  useEffect(() => {
+    if (!profileUid) return;
+    const unsubscribe = onSnapshot(
+      doc(collection(db, "members"), profileUid),
+      (snap) => {
+        if (snapshotExists(snap) || snap.metadata?.fromCache) return;
+        if (signOutRequestedRef.current) return;
+        signOutRequestedRef.current = true;
+        setSelectedChore(null);
+        setProfile(null);
+        clearChoreReminders().catch(() => undefined);
+        signOut(auth)
+          .catch((error) => console.warn("Sign-out after removal failed", error))
+          .finally(() => {
+            Alert.alert(
+              "Removed From Family",
+              "A parent removed this account from the family. Ask them for a new invite to join again."
+            );
+          });
+      },
+      (error) => console.warn("Membership listener error", error)
+    );
+    return unsubscribe;
+  }, [profileUid]);
+
+  const handleRemoveMember = async (member: Profile) => {
+    try {
+      const result = await removeFamilyMember(member.uid);
+      const name = result.displayName || member.displayName || "They";
+      Alert.alert("Member Removed", `${name} is no longer in your family.`);
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Unable to remove this member right now.";
+      Alert.alert("Couldn't Remove Member", message);
+    }
+  };
+
   const handleSignOut = async () => {
     if (auth.currentUser?.isAnonymous) {
       Alert.alert(
@@ -507,6 +551,8 @@ function AppContent() {
             familyMembers={familyMembers}
             onSignOut={handleSignOut}
             onOpenSettings={profile.role === "parent" ? () => setActiveTab("Settings") : undefined}
+            ownerUid={familySettings.ownerUid}
+            onRemoveMember={profile.role === "parent" ? handleRemoveMember : undefined}
           />
         );
       case "Settings":

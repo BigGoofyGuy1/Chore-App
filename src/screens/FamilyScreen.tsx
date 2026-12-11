@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Profile } from '../types';
 import { AppVersionInfo } from '../components/AppVersionInfo';
@@ -11,11 +11,39 @@ const roleLabel = (role: string | null | undefined) => {
   return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : 'Member';
 };
 
+const confirmRemoval = (title: string, message: string, onConfirm: () => void) => {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) onConfirm();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Remove', style: 'destructive', onPress: onConfirm },
+  ]);
+};
+
+export const removalMessage = (member: Profile) => {
+  const name = member.displayName?.trim() || 'This member';
+  const points = member.points || 0;
+  const role = typeof member.role === 'string' ? member.role.trim().toLowerCase() : '';
+  if (role !== 'child') {
+    return `${name} will be signed out and lose access to the family. They can join again with a new parent invite.`;
+  }
+  return (
+    `${name}'s phone will be signed out. Their ${points} point${points === 1 ? '' : 's'}, open chores, ` +
+    `schedules and routines will be deleted. Approved chore history stays.\n\n` +
+    `Moving to a new phone? Note their points, send a new invite, then add the points back in Store.`
+  );
+};
+
 interface FamilyScreenProps {
   profile: Profile;
   familyMembers: Profile[];
   onSignOut: () => void;
   onOpenSettings?: () => void;
+  /** uid of the parent who created the family; they can't be removed. */
+  ownerUid?: string | null;
+  onRemoveMember?: (member: Profile) => Promise<void>;
 }
 
 export const FamilyScreen: React.FC<FamilyScreenProps> = ({
@@ -23,13 +51,35 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
   familyMembers,
   onSignOut,
   onOpenSettings,
+  ownerUid,
+  onRemoveMember,
 }) => {
+  const [removingUid, setRemovingUid] = useState<string | null>(null);
   const normalizedRole = typeof profile.role === 'string' ? profile.role.trim().toLowerCase() : '';
   const isParent = normalizedRole === 'parent';
   const listedMembers = familyMembers.filter((member) => member.displayName?.trim());
   const validMembers = listedMembers.some((member) => member.uid === profile.uid) || !profile.displayName?.trim()
     ? listedMembers
     : [profile, ...listedMembers];
+
+  const canRemove = (member: Profile) => {
+    if (!isParent || !onRemoveMember || member.uid === profile.uid) return false;
+    if (ownerUid && member.uid === ownerUid) return false;
+    // Only the family's creator can remove another parent. Older records may
+    // spell roles differently, so anything not clearly a child counts as one.
+    const role = typeof member.role === 'string' ? member.role.trim().toLowerCase() : '';
+    if (role !== 'child') return Boolean(ownerUid) && ownerUid === profile.uid;
+    return true;
+  };
+
+  const askToRemove = (member: Profile) => {
+    if (!onRemoveMember || removingUid) return;
+    const name = member.displayName?.trim() || 'this member';
+    confirmRemoval(`Remove ${name}?`, removalMessage(member), () => {
+      setRemovingUid(member.uid);
+      onRemoveMember(member).finally(() => setRemovingUid(null));
+    });
+  };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -73,6 +123,21 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
                 <Ionicons name="star" size={14} color={colors.points} />
                 <Text style={styles.points}>{c.points || 0}</Text>
               </View>
+              {canRemove(c) ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${c.displayName} from the family`}
+                  style={[styles.removeButton, removingUid ? styles.removeButtonBusy : null]}
+                  disabled={Boolean(removingUid)}
+                  onPress={() => askToRemove(c)}
+                >
+                  {removingUid === c.uid ? (
+                    <ActivityIndicator size="small" color={colors.redo} />
+                  ) : (
+                    <Ionicons name="person-remove-outline" size={19} color={colors.redo} />
+                  )}
+                </TouchableOpacity>
+              ) : null}
             </View>
           );
         })
@@ -128,6 +193,16 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   points: { fontFamily: fonts.displayBold, fontSize: 17, color: colors.pointsInk },
+  removeButton: {
+    width: 44,
+    height: 44,
+    marginLeft: 8,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.redoSoft,
+  },
+  removeButtonBusy: { opacity: 0.6 },
   emptyText: { ...text.meta, fontStyle: 'italic' },
   signOutButton: {
     marginTop: 28,

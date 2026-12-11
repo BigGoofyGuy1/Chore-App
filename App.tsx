@@ -12,7 +12,6 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
-import * as Updates from "expo-updates";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useFonts, Fredoka_600SemiBold, Fredoka_700Bold } from "@expo-google-fonts/fredoka";
 import { Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from "@expo-google-fonts/nunito";
@@ -51,6 +50,7 @@ import { ChoreDetailModal } from "./src/components/ChoreDetailModal";
 import { NavBtn } from "./src/components/NavBtn";
 import { ParentWebPortal } from "./src/components/ParentWebPortal";
 import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
+import { UpdateBanner } from "./src/components/UpdateBanner";
 import { snapshotExists } from "./src/utils/firestoreSnapshot";
 import { colors, fonts } from "./src/theme";
 
@@ -100,12 +100,6 @@ function AppContent() {
   } | null>(null);
   const tokenRefreshLastStartedAtRef = useRef(0);
   const privateMigrationRef = useRef<string | null>(null);
-  const {
-    isChecking,
-    isDownloading,
-    isUpdateAvailable,
-    isUpdatePending,
-  } = Updates.useUpdates();
 
   const syncNotificationRegistration = useCallback(async (
     currentProfile: Profile,
@@ -223,12 +217,6 @@ function AppContent() {
 
     return () => subscription.remove();
   }, []);
-
-  useEffect(() => {
-    if (isUpdatePending) {
-      Updates.reloadAsync().catch((e) => console.error("Update reload failed", e));
-    }
-  }, [isUpdatePending]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -529,16 +517,6 @@ function AppContent() {
     }
   };
 
-  const updateBannerText = isUpdatePending
-    ? "Applying update..."
-    : isDownloading
-      ? "Downloading update..."
-      : isChecking
-        ? "Checking for updates..."
-        : isUpdateAvailable
-          ? "Update available. Downloading..."
-          : null;
-
   const content = renderContent();
   const reviewCount = chores.filter((chore) => chore.status === "submitted").length;
   const isParentWebPortal = Platform.OS === "web" && profile.role === "parent";
@@ -546,11 +524,7 @@ function AppContent() {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
-      {!!updateBannerText && (
-        <View style={styles.updateBanner}>
-          <Text style={styles.updateBannerText}>{updateBannerText}</Text>
-        </View>
-      )}
+      <UpdateBanner />
       {!!notificationIssue && (
         <View style={styles.notificationBanner}>
           <Text style={styles.notificationBannerText}>
@@ -691,17 +665,6 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
-  },
-  updateBanner: {
-    backgroundColor: '#0F172A',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-  },
-  updateBannerText: {
-    color: '#F8FAFC',
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
   },
   notificationBanner: {
     flexDirection: 'row',

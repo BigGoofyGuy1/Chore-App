@@ -1945,7 +1945,7 @@ const removeFamilyMemberHandler = async (data, context) => {
   }
 
   const caller = await getMember(callerUid);
-  if (!caller || caller.role !== "parent" || !caller.familyCode) {
+  if (!caller || normalizeKnownRole(caller.role) !== "parent" || !caller.familyCode) {
     throw new functions.https.HttpsError("permission-denied", "Parent access required.");
   }
   const familyCode = caller.familyCode;
@@ -1964,7 +1964,10 @@ const removeFamilyMemberHandler = async (data, context) => {
       "The parent who created the family can't be removed."
     );
   }
-  if (target.role === "parent" && callerUid !== ownerUid) {
+  // Older records may say "Parent"; anything that isn't clearly a child is
+  // treated as a parent so only the family creator can remove it.
+  const targetRole = normalizeKnownRole(target.role);
+  if (targetRole !== "child" && callerUid !== ownerUid) {
     throw new functions.https.HttpsError(
       "permission-denied",
       "Only the parent who created the family can remove another parent."
@@ -1990,7 +1993,7 @@ const removeFamilyMemberHandler = async (data, context) => {
     }
   }
 
-  console.info("removeFamilyMember", { familyCode, role: target.role, ...removed, signInDeleted });
+  console.info("removeFamilyMember", { familyCode, role: targetRole, ...removed, signInDeleted });
   return { removed: true, displayName: normalizeName(target.displayName), ...removed };
 };
 

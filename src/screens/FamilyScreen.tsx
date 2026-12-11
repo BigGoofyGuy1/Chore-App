@@ -25,7 +25,8 @@ const confirmRemoval = (title: string, message: string, onConfirm: () => void) =
 export const removalMessage = (member: Profile) => {
   const name = member.displayName?.trim() || 'This member';
   const points = member.points || 0;
-  if (member.role === 'parent') {
+  const role = typeof member.role === 'string' ? member.role.trim().toLowerCase() : '';
+  if (role !== 'child') {
     return `${name} will be signed out and lose access to the family. They can join again with a new parent invite.`;
   }
   return (
@@ -64,8 +65,10 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
   const canRemove = (member: Profile) => {
     if (!isParent || !onRemoveMember || member.uid === profile.uid) return false;
     if (ownerUid && member.uid === ownerUid) return false;
-    // Only the family's creator can remove another parent.
-    if (member.role === 'parent') return Boolean(ownerUid) && ownerUid === profile.uid;
+    // Only the family's creator can remove another parent. Older records may
+    // spell roles differently, so anything not clearly a child counts as one.
+    const role = typeof member.role === 'string' ? member.role.trim().toLowerCase() : '';
+    if (role !== 'child') return Boolean(ownerUid) && ownerUid === profile.uid;
     return true;
   };
 

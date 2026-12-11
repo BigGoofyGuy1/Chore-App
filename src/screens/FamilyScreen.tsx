@@ -2,6 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Profile } from '../types';
+import { AppVersionInfo } from '../components/AppVersionInfo';
 
 interface FamilyScreenProps {
   profile: Profile;
@@ -56,6 +57,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
       <TouchableOpacity style={{ marginTop: 40, alignItems: 'center' }} onPress={onSignOut}>
         <Text style={styles.linkText}>Sign Out</Text>
       </TouchableOpacity>
+      <AppVersionInfo />
       <View style={{ height: 100 }} />
     </ScrollView>
   );

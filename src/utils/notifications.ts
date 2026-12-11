@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import {
   collection,
+  deleteDoc,
   doc,
   serverTimestamp,
   setDoc,
@@ -157,4 +158,18 @@ export async function syncPrivatePushToken(
   await savePrivatePushToken(profile, pushToken, devicePushToken);
   console.info("[notifications] private token sync completed", { role: profile.role });
   return pushToken;
+}
+
+/**
+ * Forget this device's push tokens for the signed-in member, so a phone that
+ * signs out stops receiving that family's notifications. Best effort: sign-out
+ * must still work offline.
+ */
+export async function clearPrivatePushToken(uid: string) {
+  if (Platform.OS === "web") return;
+  try {
+    await deleteDoc(doc(collection(db, "memberPrivate"), uid));
+  } catch (error) {
+    console.warn("[notifications] could not clear push token on sign-out", error);
+  }
 }

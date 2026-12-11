@@ -47,6 +47,8 @@ const scheduleOne = async (title: string, body: string, date: Date, choreId: str
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,
       date,
+      // Use the same high-importance channel as server pushes so reminders pop up on Android.
+      channelId: 'default',
     },
   });
 };

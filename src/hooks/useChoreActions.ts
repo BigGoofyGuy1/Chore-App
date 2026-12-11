@@ -132,9 +132,16 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         return { member: childMember, points: awardedPoints, title: latestChore.title };
       });
 
-      const consistencyBonus = chore.isBounty || chore.required === false
-        ? 0
-        : await recordConsistencyDay(approval.member.uid);
+      // Points are already saved at this point, so a failure here must not
+      // surface as "Approve failed". Log it and continue with no bonus.
+      let consistencyBonus = 0;
+      if (!chore.isBounty && chore.required !== false) {
+        try {
+          consistencyBonus = await recordConsistencyDay(approval.member.uid);
+        } catch (consistencyError) {
+          console.warn("Consistency bonus update failed:", consistencyError);
+        }
+      }
 
       let notificationWarning: string | null = null;
       try {
@@ -154,7 +161,8 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
           "Points were saved, but the child notification failed: " + notificationWarning
         );
       }
-      return true;    } catch (error: unknown) {
+      return true;
+    } catch (error: unknown) {
       console.error("Approve Error:", error);
       Alert.alert("Error", "Approve failed: " + getErrorMessage(error, "Unknown error"));
       return false;

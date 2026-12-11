@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Chore, Profile } from '../types';
+import { Avatar } from '../components/Avatar';
+import { cardShadow, colors, fonts, radii, text } from '../theme';
 import { namesMatch } from '../utils/nameMatch';
 import { toDate } from '../utils/date';
 
@@ -11,14 +14,15 @@ interface ParentDashboardProps {
   onPressChore: (chore: Chore) => void;
   onApprove: (chore: Chore) => Promise<void>;
   decidingChoreId?: string | null;
+  onOpenAssign?: () => void;
 }
 
 const STATUS_CONFIG: Record<string, { color: string; label: string; order: number }> = {
-  submitted: { color: '#2563EB', label: 'Awaiting review', order: 0 },
-  redo: { color: '#EF4444', label: 'Needs redo', order: 1 },
-  in_progress: { color: '#F59E0B', label: 'In progress', order: 2 },
-  pending: { color: '#64748B', label: 'Not started', order: 3 },
-  approved: { color: '#10B981', label: 'Approved', order: 4 },
+  submitted: { color: colors.pointsInk, label: 'Awaiting review', order: 0 },
+  redo: { color: colors.redo, label: 'Needs redo', order: 1 },
+  in_progress: { color: colors.primaryDark, label: 'In progress', order: 2 },
+  pending: { color: colors.inkMuted, label: 'Not started', order: 3 },
+  approved: { color: colors.done, label: 'Approved', order: 4 },
 };
 
 const dueAtMs = (chore: Chore) => toDate(chore.dueAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
@@ -52,6 +56,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   onPressChore,
   onApprove,
   decidingChoreId,
+  onOpenAssign,
 }) => {
   const [nowMs, setNowMs] = useState(0);
 
@@ -96,183 +101,268 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const openChores = chores.filter((chore) => !['approved', 'submitted'].includes(chore.status));
   const overdueCount = openChores.filter((chore) => nowMs > 0 && dueAtMs(chore) < nowMs).length;
 
+  const children = familyMembers.filter((member) => member.role === 'child');
+  const memberFor = (uid?: string | null, name?: string | null) =>
+    familyMembers.find((member) => (uid ? member.uid === uid : namesMatch(member.displayName, name || '')));
+  const todayLabel = new Date().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  const headline = submitted.length
+    ? `${submitted.length} ${submitted.length === 1 ? 'thing' : 'things'} to review`
+    : 'All caught up';
+
+  const renderRow = (chore: Chore, showPoints = false) => {
+    const status = STATUS_CONFIG[chore.status] || STATUS_CONFIG.pending;
+    return (
+      <TouchableOpacity
+        key={chore.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${chore.title}, ${status.label}`}
+        style={styles.choreRow}
+        onPress={() => onPressChore(chore)}
+      >
+        <View style={[styles.statusDot, { backgroundColor: chore.isBounty ? colors.bounty : status.color }]} />
+        <View style={styles.choreCopy}>
+          <Text style={styles.rowTitle}>{chore.title}</Text>
+          <Text style={styles.rowMeta}>{formatDue(chore)}{showPoints ? ` · ${chore.points} pts` : ''}</Text>
+        </View>
+        {chore.isBounty ? (
+          <Text style={styles.bountyPoints}>+{chore.points}</Text>
+        ) : (
+          <Text style={[styles.rowStatus, { color: status.color }]}>{status.label}</Text>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Parent Review</Text>
-
-      <View style={[styles.section, styles.myChoresSection]}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>My Chores</Text>
-          <View style={styles.countPill}>
-            <Text style={styles.countPillText}>{myChores.length}</Text>
-          </View>
-        </View>
-        <Text style={styles.sectionHelper}>Tap a chore to check its steps, attach proof, and submit it.</Text>
-        {myChores.length ? myChores.map((chore) => {
-          const status = STATUS_CONFIG[chore.status] || STATUS_CONFIG.pending;
-          return (
-            <TouchableOpacity
-              key={chore.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${chore.title}, ${status.label}`}
-              style={styles.choreRow}
-              onPress={() => onPressChore(chore)}
-            >
-              <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-              <View style={styles.choreCopy}>
-                <Text style={styles.rowTitle}>{chore.title}</Text>
-                <Text style={styles.rowMeta}>{formatDue(chore)} · {chore.points} pts</Text>
-              </View>
-              <Text style={[styles.rowStatus, { color: status.color }]}>{status.label}</Text>
-            </TouchableOpacity>
-          );
-        }) : <Text style={styles.emptyText}>You have no assigned chores right now.</Text>}
-      </View>
-
-      <View style={styles.summaryRow}>
-        <View style={[styles.summaryCard, styles.summarySpacer]}>
-          <Text style={styles.summaryValue}>{submitted.length}</Text>
-          <Text style={styles.summaryLabel}>Ready to approve</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, overdueCount > 0 && styles.overdueValue]}>{overdueCount}</Text>
-          <Text style={styles.summaryLabel}>Overdue</Text>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Awaiting Approval</Text>
-        <Text style={styles.sectionHelper}>Approve in one tap, or open the chore to review proof and send specific redo feedback.</Text>
-        {submitted.length ? submitted.map((chore) => {
-          const busy = decidingChoreId === chore.id;
-          return (
-            <View key={chore.id} style={styles.reviewCard}>
-              <View style={styles.reviewHeader}>
-                <View style={styles.reviewCopy}>
-                  <Text style={styles.choreTitle}>{chore.title}</Text>
-                  <Text style={styles.choreMeta}>{chore.completedBy || chore.assignedTo} · {chore.points} pts · {formatDue(chore)}</Text>
-                </View>
-                <View style={styles.submittedPill}>
-                  <Text style={styles.submittedPillText}>Ready</Text>
-                </View>
-              </View>
-              <View style={styles.reviewActions}>
-                <TouchableOpacity accessibilityRole="button" style={styles.reviewButton} onPress={() => onPressChore(chore)}>
-                  <Text style={styles.reviewButtonText}>Review / Redo</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  style={[styles.approveButton, busy && styles.disabledButton]}
-                  disabled={busy}
-                  onPress={() => onApprove(chore)}
-                >
-                  {busy ? <ActivityIndicator color="#FFF" size="small" /> : <Text style={styles.approveButtonText}>Approve +{chore.points}</Text>}
-                </TouchableOpacity>
-              </View>
+      <View style={styles.header}>
+        <View style={styles.headerCopy}>
+          <Text style={styles.dateLabel}>{todayLabel}</Text>
+          <Text style={styles.title}>{headline}</Text>
+          {overdueCount > 0 ? (
+            <View style={styles.overduePill}>
+              <Ionicons name="time" size={14} color={colors.redo} />
+              <Text style={styles.overdueText}>{overdueCount} overdue</Text>
             </View>
-          );
-        }) : <Text style={styles.emptyText}>Nothing is waiting for review.</Text>}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Required Chores</Text>
-        {childSections.length ? childSections.map(({ member, chores: memberChores }) => (
-          <View key={member.uid} style={styles.childSection}>
-            <View style={styles.childHeader}>
-              <View>
-                <Text style={styles.childName}>{member.displayName}</Text>
-                <Text style={styles.childConsistency}>
-                  {member.weeklyConsistency?.completedDays?.length || 0}/{member.weeklyConsistency?.goalDays || 5} consistency days
-                </Text>
-              </View>
-              <Text style={styles.choreCount}>{memberChores.length} chores</Text>
-            </View>
-            {memberChores.map((chore) => {
-              const status = STATUS_CONFIG[chore.status] || STATUS_CONFIG.pending;
-              return (
-                <TouchableOpacity
-                  key={chore.id}
-                  accessibilityRole="button"
-                  style={styles.choreRow}
-                  onPress={() => onPressChore(chore)}
-                >
-                  <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-                  <View style={styles.choreCopy}>
-                    <Text style={styles.rowTitle}>{chore.title}</Text>
-                    <Text style={styles.rowMeta}>{formatDue(chore)}</Text>
-                  </View>
-                  <Text style={[styles.rowStatus, { color: status.color }]}>{status.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )) : <Text style={styles.emptyText}>No required chores assigned yet.</Text>}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Optional Bounties</Text>
-        {bounties.length ? bounties.map((chore) => (
+          ) : null}
+        </View>
+        {onOpenAssign ? (
           <TouchableOpacity
-            key={chore.id}
             accessibilityRole="button"
-            style={styles.choreRow}
-            onPress={() => onPressChore(chore)}
+            accessibilityLabel="Assign a chore"
+            style={styles.addButton}
+            onPress={onOpenAssign}
           >
-            <View style={[styles.statusDot, styles.bountyDot]} />
-            <View style={styles.choreCopy}>
-              <Text style={styles.rowTitle}>{chore.title}</Text>
-              <Text style={styles.rowMeta}>{formatDue(chore)}</Text>
-            </View>
-            <Text style={styles.bountyPoints}>+{chore.points} pts</Text>
+            <Ionicons name="add" size={26} color={colors.white} />
           </TouchableOpacity>
-        )) : <Text style={styles.emptyText}>No optional bounties right now.</Text>}
+        ) : null}
+      </View>
+
+      {children.length ? (
+        <View style={styles.kidsRow}>
+          {children.map((member) => (
+            <View key={member.uid} style={styles.kidCard}>
+              <Avatar uid={member.uid} name={member.displayName} size={40} />
+              <Text style={styles.kidName} numberOfLines={1}>{member.displayName}</Text>
+              <Text style={styles.kidPoints}>{member.points || 0} pts</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {submitted.length ? submitted.map((chore) => {
+        const busy = decidingChoreId === chore.id;
+        const submitter = memberFor(chore.completedByUid || chore.assignedToUid, chore.completedBy || chore.assignedTo);
+        const submitterName = chore.completedBy || chore.assignedTo || 'Someone';
+        const photos = (chore.photoUrls || []).slice(0, 3);
+        return (
+          <View key={chore.id} style={styles.reviewCard}>
+            <View style={styles.reviewHeader}>
+              <Avatar uid={submitter?.uid} name={submitterName} size={34} />
+              <View style={styles.reviewCopy}>
+                <Text style={styles.choreTitle}>{chore.title}</Text>
+                <Text style={styles.choreMeta}>{submitterName} · {formatDue(chore)}</Text>
+              </View>
+              <View style={styles.pointsBadge}>
+                <Text style={styles.pointsBadgeText}>+{chore.points}</Text>
+              </View>
+            </View>
+            {photos.length ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`View proof photos for ${chore.title}`}
+                style={styles.photoRow}
+                onPress={() => onPressChore(chore)}
+              >
+                {photos.map((url) => (
+                  <Image key={url} source={{ uri: url }} style={styles.photo} />
+                ))}
+              </TouchableOpacity>
+            ) : null}
+            <View style={styles.reviewActions}>
+              <TouchableOpacity accessibilityRole="button" style={styles.reviewButton} onPress={() => onPressChore(chore)}>
+                <Text style={styles.reviewButtonText}>Review / Redo</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[styles.approveButton, busy && styles.disabledButton]}
+                disabled={busy}
+                onPress={() => onApprove(chore)}
+              >
+                {busy ? <ActivityIndicator color={colors.white} size="small" /> : <Text style={styles.approveButtonText}>Approve +{chore.points}</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      }) : (
+        <View style={styles.caughtUpCard}>
+          <View style={styles.caughtUpIcon}>
+            <Ionicons name="checkmark-done" size={26} color={colors.white} />
+          </View>
+          <Text style={styles.caughtUpText}>Nothing is waiting for review.</Text>
+        </View>
+      )}
+
+      {myChores.length ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>My Chores</Text>
+            <Text style={styles.sectionCount}>{myChores.length}</Text>
+          </View>
+          {myChores.map((chore) => renderRow(chore, true))}
+        </View>
+      ) : null}
+
+      <Text style={styles.groupTitle}>Required chores</Text>
+      {childSections.length ? childSections.map(({ member, chores: memberChores }) => (
+        <View key={member.uid} style={styles.section}>
+          <View style={styles.childHeader}>
+            <Avatar uid={member.uid} name={member.displayName} size={32} />
+            <View style={styles.childCopy}>
+              <Text style={styles.childName}>{member.displayName}</Text>
+              <Text style={styles.childConsistency}>
+                {member.weeklyConsistency?.completedDays?.length || 0}/{member.weeklyConsistency?.goalDays || 5} streak days
+              </Text>
+            </View>
+            <Text style={styles.sectionCount}>{memberChores.length} chores</Text>
+          </View>
+          {memberChores.map((chore) => renderRow(chore))}
+        </View>
+      )) : <Text style={styles.emptyText}>No required chores assigned yet.</Text>}
+
+      <View style={[styles.section, styles.bountySection]}>
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, styles.bountyTitle]}>Optional Bounties</Text>
+          <Text style={styles.bountyCount}>{bounties.length}</Text>
+        </View>
+        {bounties.length ? bounties.map((chore) => renderRow(chore)) : <Text style={styles.emptyText}>No optional bounties right now.</Text>}
       </View>
     </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  content: { paddingHorizontal: 20, paddingTop: 40, paddingBottom: 120 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
-  myChoresSection: { borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  countPill: { minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },
-  countPillText: { color: '#FFF', fontSize: 13, fontWeight: '800' },
-  summaryRow: { flexDirection: 'row', marginTop: 18 },
-  summaryCard: { flex: 1, backgroundColor: '#FFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' },
-  summarySpacer: { marginRight: 12 },
-  summaryValue: { fontSize: 28, fontWeight: '800', color: '#2563EB' },
-  overdueValue: { color: '#EF4444' },
-  summaryLabel: { color: '#64748B', fontSize: 12, marginTop: 2 },
-  section: { backgroundColor: '#FFF', borderRadius: 16, padding: 18, marginTop: 18, borderWidth: 1, borderColor: '#E2E8F0' },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  sectionHelper: { color: '#64748B', fontSize: 13, lineHeight: 18, marginTop: 5, marginBottom: 8 },
-  reviewCard: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  reviewHeader: { flexDirection: 'row', alignItems: 'flex-start' },
-  reviewCopy: { flex: 1 },
-  choreTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  choreMeta: { color: '#64748B', fontSize: 12, marginTop: 4 },
-  submittedPill: { backgroundColor: '#DBEAFE', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, marginLeft: 8 },
-  submittedPillText: { color: '#1D4ED8', fontSize: 11, fontWeight: '700' },
-  reviewActions: { flexDirection: 'row', marginTop: 12 },
-  reviewButton: { flex: 1, backgroundColor: '#F1F5F9', borderRadius: 10, alignItems: 'center', paddingVertical: 11, marginRight: 8 },
-  reviewButtonText: { color: '#334155', fontWeight: '700', fontSize: 12 },
-  approveButton: { flex: 1, backgroundColor: '#10B981', borderRadius: 10, alignItems: 'center', paddingVertical: 11 },
-  approveButtonText: { color: '#FFF', fontWeight: '700', fontSize: 12 },
+  container: { flex: 1, backgroundColor: colors.ground },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 14 },
+  headerCopy: { flex: 1 },
+  dateLabel: { ...text.meta, fontSize: 14 },
+  title: text.screenTitle,
+  overduePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: colors.redoSoft,
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    marginTop: 6,
+  },
+  overdueText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.redo },
+  addButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
+  },
+
+  kidsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 },
+  kidCard: {
+    flexGrow: 1,
+    flexBasis: 96,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    padding: 10,
+    alignItems: 'center',
+    ...cardShadow,
+  },
+  kidName: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.ink, marginTop: 4 },
+  kidPoints: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.pointsInk },
+
+  reviewCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 14, marginBottom: 12, ...cardShadow },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center' },
+  reviewCopy: { flex: 1, marginHorizontal: 10 },
+  choreTitle: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink },
+  choreMeta: text.meta,
+  pointsBadge: { backgroundColor: colors.pointsSoft, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  pointsBadgeText: { fontFamily: fonts.displayBold, fontSize: 15, color: colors.pointsInk },
+  photoRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  photo: { flex: 1, height: 96, borderRadius: 14, backgroundColor: colors.primarySoft },
+  reviewActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  reviewButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.redoBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewButtonText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.redo },
+  approveButton: {
+    flex: 1.6,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: colors.done,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  approveButtonText: { fontFamily: fonts.displayBold, fontSize: 17, color: colors.white },
   disabledButton: { opacity: 0.6 },
-  emptyText: { color: '#94A3B8', fontStyle: 'italic', marginTop: 12 },
-  childSection: { marginTop: 16 },
-  childHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  childName: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  childConsistency: { color: '#64748B', fontSize: 12, marginTop: 2 },
-  choreCount: { color: '#94A3B8', fontSize: 12 },
-  choreRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+
+  caughtUpCard: { alignItems: 'center', backgroundColor: colors.doneSoft, borderRadius: radii.lg, paddingVertical: 20 },
+  caughtUpIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.done,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  caughtUpText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.done, marginTop: 8 },
+
+  groupTitle: { ...text.sectionTitle, marginTop: 22, marginBottom: 2 },
+  section: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 14, marginTop: 12, ...cardShadow },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  sectionTitle: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
+  sectionCount: text.meta,
+  emptyText: { ...text.meta, fontStyle: 'italic', marginTop: 12 },
+  childHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+  childCopy: { flex: 1, marginLeft: 10 },
+  childName: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink },
+  childConsistency: { ...text.meta, fontSize: 12 },
+  choreRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, borderTopWidth: 1, borderTopColor: colors.line, minHeight: 44 },
   statusDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
-  bountyDot: { backgroundColor: '#8B5CF6' },
   choreCopy: { flex: 1 },
-  rowTitle: { color: '#0F172A', fontWeight: '600' },
-  rowMeta: { color: '#94A3B8', fontSize: 12, marginTop: 3 },
-  rowStatus: { fontSize: 11, fontWeight: '700', marginLeft: 8 },
-  bountyPoints: { color: '#8B5CF6', fontWeight: '800', marginLeft: 8 },
+  rowTitle: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
+  rowMeta: { ...text.meta, fontSize: 12, marginTop: 2 },
+  rowStatus: { fontFamily: fonts.bodyHeavy, fontSize: 12, marginLeft: 8 },
+  bountySection: { backgroundColor: colors.bountySoft },
+  bountyTitle: { color: colors.bountyInk },
+  bountyCount: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.bountyInk },
+  bountyPoints: { fontFamily: fonts.displayBold, fontSize: 15, color: colors.bountyInk, marginLeft: 8 },
 });

@@ -9,22 +9,21 @@ import Animated, {
   useSharedValue,
   withTiming
 } from 'react-native-reanimated';
+import { Ionicons } from '@expo/vector-icons';
 import { Chore, ChoreStatus } from '../types';
+import { colors, fonts, radii } from '../theme';
+import { choreIcon } from '../utils/choreIcon';
 
-const STATUS_CONFIG: Record<ChoreStatus, { color: string, label: string }> = {
-  pending: { color: '#64748B', label: 'Not Started' },
-  in_progress: { color: '#F59E0B', label: 'In Progress' },
-  submitted: { color: '#3B82F6', label: 'Submitted' },
-  redo: { color: '#EF4444', label: 'Needs Redo' },
-  approved: { color: '#10B981', label: 'Approved' },
+const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; label: string }> = {
+  pending: { background: colors.track, text: colors.inkMuted, label: 'To do' },
+  in_progress: { background: colors.primarySoft, text: colors.primaryDark, label: 'In progress' },
+  submitted: { background: colors.pointsSofter, text: colors.pointsInk, label: 'Waiting for OK' },
+  redo: { background: colors.redoSoft, text: colors.redo, label: 'Try again' },
+  approved: { background: colors.doneSoft, text: colors.done, label: 'Done' },
 };
 
-const formatDate = (date: Date) => {
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const y = String(date.getFullYear()).slice(-2);
-  return `${m}-${d}-${y}`;
-};
+const formatDate = (date: Date) =>
+  date.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 interface ChoreCardProps {
   chore: Chore;
@@ -165,16 +164,38 @@ export const ChoreCard: React.FC<ChoreCardProps> = ({ chore, onPress, onCelebrat
 
   return (
     <Animated.View style={[styles.card, animatedStyle]}>
-      <TouchableOpacity style={styles.cardPress} onPress={onPress} activeOpacity={0.85}>
+      <TouchableOpacity
+        style={styles.cardPress}
+        onPress={onPress}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`${chore.title}, ${chore.points} points, ${config.label}`}
+      >
         <View style={styles.cardHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>{chore.title}</Text>
-            <Text style={styles.cardDue}>
-              {chore.points} Pts - {chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'No date'}
-            </Text>
+          {chore.status === 'approved' ? (
+            <View style={[styles.iconTile, styles.iconTileDone]}>
+              <Ionicons name="checkmark" size={22} color={colors.white} />
+            </View>
+          ) : (
+            <View style={[styles.iconTile, chore.isBounty && styles.iconTileBounty]}>
+              <Ionicons
+                name={choreIcon(chore.title)}
+                size={20}
+                color={chore.isBounty ? colors.bounty : colors.primary}
+              />
+            </View>
+          )}
+          <View style={styles.cardCopy}>
+            <Text style={[styles.cardTitle, chore.status === 'approved' && styles.cardTitleDone]}>{chore.title}</Text>
+            <View style={styles.metaRow}>
+              <Text style={styles.cardDue}>{chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'Any time'}</Text>
+              <View style={[styles.statusChip, { backgroundColor: config.background }]}>
+                <Text style={[styles.statusLabel, { color: config.text }]}>{config.label}</Text>
+              </View>
+            </View>
           </View>
-          <View style={[styles.statusChip, { backgroundColor: config.color }]}>
-            <Text style={styles.statusLabel}>{config.label}</Text>
+          <View style={styles.pointsBadge}>
+            <Text style={styles.pointsText}>+{chore.points}</Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -186,21 +207,42 @@ export const ChoreCard: React.FC<ChoreCardProps> = ({ chore, onPress, onCelebrat
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
     position: 'relative',
     overflow: 'hidden'
   },
   cardPress: { flex: 1 },
-  cardHeader: { flexDirection: 'row', alignItems: 'flex-start' },
-  cardTitle: { fontSize: 18, fontWeight: '600', color: '#0F172A' },
-  cardDue: { fontSize: 14, color: '#64748B', marginTop: 2 },
-  statusChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  statusLabel: { fontSize: 12, color: '#FFF', fontWeight: '700' },
+  cardHeader: { flexDirection: 'row', alignItems: 'center' },
+  iconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  iconTileDone: { backgroundColor: colors.done, borderRadius: 20 },
+  iconTileBounty: { backgroundColor: colors.bountySoft },
+  cardCopy: { flex: 1 },
+  cardTitle: { fontSize: 16, fontFamily: fonts.bodyHeavy, color: colors.ink },
+  cardTitleDone: { color: colors.inkMuted, textDecorationLine: 'line-through' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 3, gap: 6 },
+  cardDue: { fontSize: 13, fontFamily: fonts.bodyBold, color: colors.inkMuted },
+  statusChip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radii.pill },
+  statusLabel: { fontSize: 12, fontFamily: fonts.bodyHeavy },
+  pointsBadge: {
+    backgroundColor: colors.pointsSoft,
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 10,
+  },
+  pointsText: { fontFamily: fonts.displayBold, fontSize: 15, color: colors.pointsInk },
   burst: {
     position: 'absolute',
     width: 120,

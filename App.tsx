@@ -14,6 +14,8 @@ import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import * as Updates from "expo-updates";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { useFonts, Fredoka_600SemiBold, Fredoka_700Bold } from "@expo-google-fonts/fredoka";
+import { Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from "@expo-google-fonts/nunito";
 
 import { db, auth } from "./src/firebase";
 import { 
@@ -50,6 +52,7 @@ import { NavBtn } from "./src/components/NavBtn";
 import { ParentWebPortal } from "./src/components/ParentWebPortal";
 import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
 import { snapshotExists } from "./src/utils/firestoreSnapshot";
+import { colors, fonts } from "./src/theme";
 
 // Without a notification handler, Expo drops foreground notifications by default.
 if (Platform.OS !== "web") {
@@ -439,7 +442,7 @@ function AppContent() {
     : null;
 
   if (loadingProfile || (user && profile && loadingData)) {
-    return <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View>;
+    return <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>;
   }
   
   if (!user) {
@@ -496,7 +499,7 @@ function AppContent() {
       case "Week":
         return <ChildDashboard key="week" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="week" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Review":
-        return <ParentDashboard profile={profile} chores={chores} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} />;
+        return <ParentDashboard profile={profile} chores={chores} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":
@@ -537,6 +540,7 @@ function AppContent() {
           : null;
 
   const content = renderContent();
+  const reviewCount = chores.filter((chore) => chore.status === "submitted").length;
   const isParentWebPortal = Platform.OS === "web" && profile.role === "parent";
 
   return (
@@ -603,19 +607,19 @@ function AppContent() {
       {!isParentWebPortal && <View style={styles.navBar}>
         {profile.role === "child" ? (
           <>
-            <NavBtn label="Today" active={activeTab === "Today"} onPress={() => setActiveTab("Today")} />
-            <NavBtn label="Week" active={activeTab === "Week"} onPress={() => setActiveTab("Week")} />
-            <NavBtn label="Plan" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
-            <NavBtn label="Store" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
-            <NavBtn label="Family" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
+            <NavBtn label="Today" icon="home" active={activeTab === "Today"} onPress={() => setActiveTab("Today")} />
+            <NavBtn label="Week" icon="calendar" active={activeTab === "Week"} onPress={() => setActiveTab("Week")} />
+            <NavBtn label="Plan" icon="list" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
+            <NavBtn label="Store" icon="gift" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
+            <NavBtn label="Family" icon="people" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
           </>
         ) : (
           <>
-            <NavBtn label="Review" active={activeTab === "Review"} onPress={() => setActiveTab("Review")} />
-            <NavBtn label="Assign" active={activeTab === "Assign"} onPress={() => setActiveTab("Assign")} />
-            <NavBtn label="Plan" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
-            <NavBtn label="Store" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
-            <NavBtn label="Family" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
+            <NavBtn label="Review" icon="checkmark-done" badge={reviewCount} active={activeTab === "Review"} onPress={() => setActiveTab("Review")} />
+            <NavBtn label="Assign" icon="add-circle" active={activeTab === "Assign"} onPress={() => setActiveTab("Assign")} />
+            <NavBtn label="Plan" icon="calendar" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
+            <NavBtn label="Store" icon="gift" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
+            <NavBtn label="Family" icon="people" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
           </>
         )}
       </View>}
@@ -636,6 +640,23 @@ function AppContent() {
 }
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    Fredoka_600SemiBold,
+    Fredoka_700Bold,
+    Nunito_600SemiBold,
+    Nunito_700Bold,
+    Nunito_800ExtraBold,
+  });
+
+  // If a font fails to load, fall back to system fonts rather than blocking the app.
+  if (!fontsLoaded && !fontError) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <AppErrorBoundary>
@@ -646,18 +667,31 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F8FAFC' },
+  root: { flex: 1, backgroundColor: colors.ground },
   content: { flex: 1 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.ground },
   profileErrorState: { flex: 1, justifyContent: 'center', paddingHorizontal: 28 },
-  profileErrorTitle: { fontSize: 24, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
+  profileErrorTitle: { fontSize: 24, fontFamily: fonts.display, color: colors.ink, textAlign: 'center' },
   profileErrorText: { marginTop: 12, fontSize: 15, lineHeight: 22, color: '#475569', textAlign: 'center' },
   profileErrorDetail: { marginTop: 10, fontSize: 12, lineHeight: 18, color: '#94A3B8', textAlign: 'center' },
-  profileRetryBtn: { marginTop: 24, borderRadius: 12, backgroundColor: '#2563EB', paddingVertical: 14, alignItems: 'center' },
-  profileRetryBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
+  profileRetryBtn: { marginTop: 24, borderRadius: 16, backgroundColor: colors.primary, paddingVertical: 15, alignItems: 'center' },
+  profileRetryBtnText: { color: colors.white, fontSize: 17, fontFamily: fonts.displayBold },
   profileSignOutBtn: { marginTop: 12, paddingVertical: 12, alignItems: 'center' },
   profileSignOutBtnText: { color: '#475569', fontSize: 15, fontWeight: '600' },
-  navBar: { flexDirection: 'row', height: 80, backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingHorizontal: 20, paddingBottom: 20 },
+  navBar: {
+    flexDirection: 'row',
+    height: 72,
+    marginHorizontal: 12,
+    marginBottom: 12,
+    paddingHorizontal: 6,
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
   updateBanner: {
     backgroundColor: '#0F172A',
     paddingVertical: 8,

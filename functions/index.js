@@ -150,6 +150,9 @@ async function materializeActiveChoreTemplates() {
           required: template.required !== false,
           templateId: freshSnap.id,
           scheduledDate,
+          assignNotifyAt: Timestamp.fromDate(
+            scheduledChoreNotifyAt(dueAt, dueAt, template.schedule?.timezone)
+          ),
         });
         dueAt = nextTemplateDueAt(template.schedule, dueAt);
         generated += 1;
@@ -180,6 +183,7 @@ async function rollRepeatingChores(repeat, computeNextDueAt) {
   const docs = snap.docs;
   const chunkSize = 200; // 2 writes per chore => 400 ops per batch
   const now = FieldValue.serverTimestamp();
+  const rolledAt = new Date();
 
   for (let i = 0; i < docs.length; i += chunkSize) {
     const batch = db.batch();
@@ -212,6 +216,9 @@ async function rollRepeatingChores(repeat, computeNextDueAt) {
         sourceChoreId: docSnap.id,
         isBounty: data.isBounty === true,
         required: data.required !== false && data.isBounty !== true,
+        assignNotifyAt: Timestamp.fromDate(
+          scheduledChoreNotifyAt(rolledAt, nextDueAt?.toDate ? nextDueAt.toDate() : null)
+        ),
       });
 
       batch.update(docSnap.ref, { archivedAt: now, archived: true });
@@ -1451,6 +1458,180 @@ exports.notifyChoreAssigned = functions.https.onCall(notifyChoreAssignedHandler)
 exports.notifyChoreAssignedApi = publicOnCall(notifyChoreAssignedHandler);
 exports.sendChoreReminders = functions.https.onCall(sendChoreRemindersHandler);
 exports.sendChoreRemindersApi = publicOnCall(sendChoreRemindersHandler);
+
+// ---- Reward request notifications ----------------------------------------
+// Firestore triggers so every client (app and parent web portal) gets these
+// without having to call a notify function. Failures are logged, never thrown,
+// so a family without registered devices does not cause retries.
+
+async function sendPushNotificationsSafely(entries, source, context = {}) {
+  if (!entries.length) {
+    console.info("[push] no registered devices", { source, ...context });
+    return null;
+  }
+  try {
+    return await sendPushNotifications(entries, source);
+  } catch (error) {
+    console.error("[push] notification failed", { source, ...context, error: String(error) });
+    return null;
+  }
+}
+
+exports.notifyRewardRequested = functions.firestore
+  .document("redemptions/{redemptionId}")
+  .onCreate(async (snapshot, context) => {
+    const redemption = snapshot.data() || {};
+    if (redemption.status !== "pending" || !redemption.familyCode) return null;
+
+    const parentDocs = await getFamilyMemberDocs(redemption.familyCode, "parent");
+    const requesterName = normalizeName(redemption.requesterName) || "Your kid";
+    const rewardTitle = normalizeName(redemption.rewardTitle) || "a reward";
+    const points = Math.abs(Number(redemption.points) || 0);
+    const recipients = (await loadPushRecipients(parentDocs)).map((recipient) => ({
+      ...recipient,
+      title: "Reward Requested 🎁",
+      body: requesterName + " wants " + rewardTitle + " for " + points + " points. Tap to review.",
+      data: { type: "reward-requested", redemptionId: context.params.redemptionId },
+    }));
+
+    return sendPushNotificationsSafely(recipients, "reward-requested", {
+      redemptionId: context.params.redemptionId,
+    });
+  });
+
+exports.notifyRewardDecision = functions.firestore
+  .document("redemptions/{redemptionId}")
+  .onUpdate(async (change, context) => {
+    const before = change.before.data() || {};
+    const after = change.after.data() || {};
+    if (before.status !== "pending") return null;
+    if (after.status !== "approved" && after.status !== "denied") return null;
+    if (!after.requesterUid) return null;
+
+    const memberSnap = await db.collection("members").doc(after.requesterUid).get();
+    if (!memberSnap.exists || memberSnap.data()?.familyCode !== after.familyCode) return null;
+
+    const isApproved = after.status === "approved";
+    const rewardTitle = normalizeName(after.rewardTitle) || "your reward";
+    const points = Math.abs(Number(after.points) || 0);
+    const recipients = (await loadPushRecipients([memberSnap])).map((recipient) => ({
+      ...recipient,
+      title: isApproved ? "Reward Approved! 🎉" : "Reward Request Declined",
+      body: isApproved
+        ? rewardTitle + " is yours! " + points + " points were spent."
+        : rewardTitle + " wasn't approved this time. Your points are still yours.",
+      data: {
+        type: isApproved ? "reward-approved" : "reward-denied",
+        redemptionId: context.params.redemptionId,
+      },
+    }));
+
+    return sendPushNotificationsSafely(recipients, isApproved ? "reward-approved" : "reward-denied", {
+      redemptionId: context.params.redemptionId,
+    });
+  });
+
+// ---- Scheduled chore notifications ---------------------------------------
+// Chores made by a schedule (choreTemplates) or by a repeating chore rolling
+// over get an `assignNotifyAt` time. Templates are created up to 30 hours
+// ahead and repeats roll at midnight, so instead of pinging kids at odd hours
+// we notify at 7 AM family time (or at the due time, if that is earlier).
+// The field is removed once the notification is handled.
+
+const SCHEDULED_CHORE_NOTIFY_HOUR = 7;
+
+function morningOf(date, timeZone) {
+  const tz = timeZone || DEFAULT_TIMEZONE;
+  const parts = getTimeZoneParts(date, tz);
+  return zonedDateTimeToDate(parts.year, parts.month, parts.day, SCHEDULED_CHORE_NOTIFY_HOUR, 0, tz);
+}
+
+function scheduledChoreNotifyAt(dayDate, dueAt, timeZone) {
+  const morning = morningOf(dayDate, timeZone);
+  if (dueAt instanceof Date && !Number.isNaN(dueAt.getTime()) && dueAt.getTime() < morning.getTime()) {
+    return dueAt;
+  }
+  return morning;
+}
+
+async function sendScheduledChoreNotifications() {
+  const now = new Date();
+  const snap = await db
+    .collection("chores")
+    .where("assignNotifyAt", "<=", Timestamp.fromDate(now))
+    .limit(400)
+    .get();
+  if (snap.empty) return null;
+
+  // Clear the marker first so a retry or overlapping run never double-sends.
+  const batch = db.batch();
+  snap.docs.forEach((docSnap) => {
+    batch.update(docSnap.ref, {
+      assignNotifyAt: FieldValue.delete(),
+      assignNotifiedAt: FieldValue.serverTimestamp(),
+    });
+  });
+  await batch.commit();
+
+  const choresByFamily = new Map();
+  snap.docs.forEach((docSnap) => {
+    const chore = { id: docSnap.id, ...docSnap.data() };
+    if (!chore.familyCode || chore.archived === true || !OPEN_CHORE_STATUSES.has(chore.status)) return;
+    const list = choresByFamily.get(chore.familyCode) || [];
+    list.push(chore);
+    choresByFamily.set(chore.familyCode, list);
+  });
+
+  for (const [familyCode, chores] of choresByFamily) {
+    const childDocs = await getFamilyMemberDocs(familyCode, "child");
+    const choresByUid = new Map();
+    chores.forEach((chore) => {
+      childDocsForChore(chore, childDocs).forEach((memberDoc) => {
+        const list = choresByUid.get(memberDoc.id) || [];
+        list.push(chore);
+        choresByUid.set(memberDoc.id, list);
+      });
+    });
+
+    const recipientDocs = childDocs.filter((memberDoc) => choresByUid.has(memberDoc.id));
+    const recipients = (await loadPushRecipients(recipientDocs)).map((recipient) => {
+      const kidChores = choresByUid.get(recipient.memberUid) || [];
+      const titles = Array.from(new Set(kidChores.map((chore) => normalizeName(chore.title) || "A chore")));
+      const allBounties = kidChores.every((chore) => chore.isBounty === true);
+      let title;
+      let body;
+      if (kidChores.length === 1) {
+        const chore = kidChores[0];
+        title = chore.isBounty === true ? "New Bounty!" : "New Chore Assigned";
+        body = chore.isBounty === true
+          ? titles[0] + " is worth " + (Number(chore.points) || 0) + " points."
+          : titles[0] + " is due " + formatChoreDueAt(chore) + ".";
+      } else {
+        title = allBounties ? "New Bounties!" : "New Chores Assigned";
+        body = "You have " + kidChores.length + " new " + (allBounties ? "bounties" : "chores") +
+          ": " + summarizeChoreTitles(titles) + ".";
+      }
+      return {
+        ...recipient,
+        title,
+        body,
+        data: {
+          type: "chore-assigned",
+          ...(kidChores.length === 1 ? { choreId: kidChores[0].id } : {}),
+        },
+      };
+    });
+
+    await sendPushNotificationsSafely(recipients, "chore-scheduled", { familyCode });
+  }
+
+  return null;
+}
+
+exports.sendScheduledChoreNotifications = functions.pubsub
+  .schedule("every 15 minutes")
+  .timeZone(DEFAULT_TIMEZONE)
+  .onRun(async () => sendScheduledChoreNotifications());
 
 exports.verifyPushDeliveryReceipts = functions.pubsub
   .schedule("every 5 minutes")

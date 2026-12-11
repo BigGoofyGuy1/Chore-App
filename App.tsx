@@ -225,7 +225,9 @@ function AppContent() {
       const data = response.notification.request.content.data;
       const type = typeof data?.type === "string" ? data.type : "unknown";
       console.info("[notifications] notification opened", { type });
-      setActiveTab(type === "chore-submitted" ? "Review" : "Today");
+      if (type === "chore-submitted") setActiveTab("Review");
+      else if (type.startsWith("reward-")) setActiveTab("Store");
+      else setActiveTab("Today");
     };
 
     const receivedSubscription = Notifications.addNotificationReceivedListener((notification) => {

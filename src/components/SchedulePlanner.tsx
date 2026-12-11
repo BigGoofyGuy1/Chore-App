@@ -301,7 +301,7 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
 
       <View style={styles.rangeHeader}>
         <TouchableOpacity accessibilityLabel="Previous date range" accessibilityRole="button" style={styles.rangeButton} onPress={() => moveRange(-1)}><Ionicons name="chevron-back" size={22} color={colors.primaryDark} /></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setAnchorDate(new Date())}>
+        <TouchableOpacity accessibilityRole="button" style={styles.rangeCenter} onPress={() => setAnchorDate(new Date())}>
           <Text style={styles.rangeTitle}>{rangeTitle}</Text>
           <Text style={styles.todayLink}>Jump to today</Text>
         </TouchableOpacity>
@@ -387,10 +387,10 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
 const styles = StyleSheet.create({
   container: { width: '100%' },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  topCopy: { flex: 1 },
+  topCopy: { flex: 1, minWidth: 0 },
   title: text.screenTitle,
   subtitle: { ...text.meta, fontSize: 14, marginTop: 2 },
-  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14, marginLeft: 12 },
+  addButton: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14, marginLeft: 12 },
   addButtonText: { color: colors.white, fontSize: 15, fontFamily: fonts.bodyHeavy, marginLeft: 4 },
   viewSwitch: { flexDirection: 'row', alignSelf: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, padding: 4, marginTop: 18, ...cardShadow },
   viewOption: { borderRadius: radii.pill, minHeight: 38, justifyContent: 'center', paddingHorizontal: 20 },
@@ -398,7 +398,8 @@ const styles = StyleSheet.create({
   viewOptionText: { color: colors.inkMuted, fontSize: 14, fontFamily: fonts.bodyHeavy },
   viewOptionTextSelected: { color: colors.primaryDark },
   rangeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 18 },
-  rangeButton: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...cardShadow },
+  rangeCenter: { flex: 1, marginHorizontal: 8, alignItems: 'center' },
+  rangeButton: { flexShrink: 0, width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...cardShadow },
   rangeTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 19, textAlign: 'center' },
   todayLink: { color: colors.primaryDark, fontSize: 12, fontFamily: fonts.bodyHeavy, textAlign: 'center', marginTop: 1 },
   daySection: { marginBottom: 16 },

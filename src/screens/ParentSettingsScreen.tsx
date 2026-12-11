@@ -12,6 +12,7 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { collection, doc, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
 import { InviteCard } from '../components/InviteCard';
+import { AppVersionInfo } from '../components/AppVersionInfo';
 import { db } from '../firebase';
 import { Chore, FamilySettings, Profile } from '../types';
 import {
@@ -360,6 +361,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
           <Text style={styles.emptyText}>No open chores need reminders right now.</Text>
         )}
       </View>
+      <AppVersionInfo />
     </ScrollView>
   );
 };

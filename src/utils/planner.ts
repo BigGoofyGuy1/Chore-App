@@ -17,12 +17,12 @@ export const ROUTINE_TIME_LABELS: Record<RoutineTimeOfDay, string> = {
 };
 
 export const EVENT_CATEGORY_COLORS: Record<string, string> = {
-  activity: '#2563EB',
-  school: '#7C3AED',
-  sports: '#059669',
-  appointment: '#D97706',
-  family: '#DB2777',
-  other: '#64748B',
+  activity: '#3B5BFD',
+  school: '#6D3FF0',
+  sports: '#0B7A3C',
+  appointment: '#C26A00',
+  family: '#D9467A',
+  other: '#5B6178',
 };
 
 export const startOfDay = (value: Date) => {

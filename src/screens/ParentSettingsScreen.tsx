@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { collection, doc, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
+import { Ionicons } from '@expo/vector-icons';
 import { InviteCard } from '../components/InviteCard';
+import { cardShadow, colors, field, fonts, radii, text } from '../theme';
 import { AppVersionInfo } from '../components/AppVersionInfo';
 import { db } from '../firebase';
 import { Chore, FamilySettings, Profile } from '../types';
@@ -230,7 +232,8 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Parent Settings</Text>
+      <Text style={styles.eyebrow}>FAMILY HUB</Text>
+      <Text style={styles.title}>Parent settings</Text>
 
       <InviteCard familyCode={profile.familyCode} />
 
@@ -242,6 +245,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
 
         <Text style={styles.inputLabel}>Morning reminder</Text>
         <TouchableOpacity style={styles.timeButton} onPress={() => setShowTimePicker(true)}>
+          <Ionicons name="alarm-outline" size={20} color={colors.primaryDark} />
           <Text style={styles.timeButtonText}>{formatTimeLabel(morningReminderTime)}</Text>
         </TouchableOpacity>
         {showTimePicker ? (
@@ -294,7 +298,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
           disabled={!hasSettingsChanges || saving}
         >
           {saving ? (
-            <ActivityIndicator color="#FFF" />
+            <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.primaryBtnText}>Save Reminder Settings</Text>
           )}
@@ -317,7 +321,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
           disabled={sendingKey === 'all' || !openChores.length}
         >
           {sendingKey === 'all' ? (
-            <ActivityIndicator color="#FFF" />
+            <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.primaryBtnText}>Remind Everyone With Open Chores</Text>
           )}
@@ -335,7 +339,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
                 <View style={styles.choreCopy}>
                   <Text style={styles.choreTitle}>{chore.title}</Text>
                   <Text style={styles.choreMeta}>
-                    {assigneeLabel} | {formatDueLabel(chore)}
+                    {assigneeLabel} · {formatDueLabel(chore)}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -347,7 +351,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
                   disabled={!recipients.length || sendingKey === chore.id}
                 >
                   {sendingKey === chore.id ? (
-                    <ActivityIndicator color="#2563EB" size="small" />
+                    <ActivityIndicator color={colors.primaryDark} size="small" />
                   ) : (
                     <Text style={styles.secondaryBtnText}>
                       {recipients.length ? 'Send' : 'No Device'}
@@ -367,53 +371,54 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  content: { paddingHorizontal: 20, paddingTop: 40, paddingBottom: 120 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
+  container: { flex: 1, backgroundColor: colors.ground },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 },
+  eyebrow: text.eyebrow,
+  title: text.screenTitle,
   card: {
-    backgroundColor: '#FFF',
-    borderRadius: 16,
-    padding: 20,
-    marginTop: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: 18,
+    marginTop: 16,
+    ...cardShadow,
   },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  helperText: { marginTop: 8, fontSize: 14, lineHeight: 20, color: '#64748B' },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: '#475569', marginTop: 18, marginBottom: 8 },
+  sectionTitle: text.sectionTitle,
+  helperText: { ...text.meta, marginTop: 6, fontSize: 14, lineHeight: 20 },
+  inputLabel: { ...text.label, marginTop: 18 },
   timeButton: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    ...field,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  timeButtonText: { fontSize: 16, fontWeight: '600', color: '#0F172A' },
-  inlineLink: { alignSelf: 'flex-end', marginTop: 8 },
-  inlineLinkText: { color: '#2563EB', fontWeight: '600' },
+  timeButtonText: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
+  inlineLink: { alignSelf: 'flex-end', marginTop: 8, minHeight: 36, justifyContent: 'center' },
+  inlineLinkText: { color: colors.primaryDark, fontFamily: fonts.bodyHeavy },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    minHeight: 42,
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: colors.ground,
+    borderWidth: 2,
+    borderColor: colors.line,
   },
-  chipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  chipText: { color: '#475569', fontWeight: '600', fontSize: 13 },
-  chipTextActive: { color: '#FFF' },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: { color: colors.inkMuted, fontFamily: fonts.bodyHeavy, fontSize: 14 },
+  chipTextActive: { color: colors.white },
   primaryBtn: {
     marginTop: 20,
-    backgroundColor: '#2563EB',
-    borderRadius: 12,
-    paddingVertical: 14,
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    minHeight: 52,
+    paddingHorizontal: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  disabledBtn: { backgroundColor: '#94A3B8' },
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 15 },
-  subtleNote: { marginTop: 12, fontSize: 12, lineHeight: 18, color: '#64748B' },
+  disabledBtn: { backgroundColor: colors.inkFaint },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 17, textAlign: 'center' },
+  subtleNote: { ...text.meta, marginTop: 12, fontSize: 12, lineHeight: 18 },
   choreRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -421,23 +426,22 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: colors.line,
     marginTop: 12,
   },
   choreCopy: { flex: 1 },
-  choreTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
-  choreMeta: { marginTop: 4, fontSize: 13, color: '#64748B' },
+  choreTitle: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.ink },
+  choreMeta: { ...text.meta, marginTop: 2 },
   secondaryBtn: {
     minWidth: 86,
+    minHeight: 42,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
   },
-  secondaryBtnDisabled: { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
-  secondaryBtnText: { color: '#2563EB', fontWeight: '700' },
-  emptyText: { marginTop: 16, color: '#94A3B8', fontStyle: 'italic' },
+  secondaryBtnDisabled: { backgroundColor: colors.track },
+  secondaryBtnText: { color: colors.primaryDark, fontFamily: fonts.bodyHeavy },
+  emptyText: { ...text.meta, marginTop: 16, fontStyle: 'italic' },
 });

@@ -77,7 +77,24 @@ export const text = {
   eyebrow: { fontFamily: fonts.bodyHeavy, fontSize: 12, letterSpacing: 0.6, color: colors.inkMuted } as TextStyle,
   body: { fontFamily: fonts.body, fontSize: 15, color: colors.ink } as TextStyle,
   meta: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.inkMuted } as TextStyle,
+  label: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.inkMuted, marginBottom: 8 } as TextStyle,
 };
+
+/** Text field look shared by every form: soft lavender fill, rounded, no hard outline. */
+export const field: TextStyle = {
+  backgroundColor: colors.ground,
+  borderRadius: 14,
+  borderWidth: 2,
+  borderColor: colors.line,
+  paddingHorizontal: 14,
+  paddingVertical: 12,
+  fontFamily: fonts.body,
+  fontSize: 16,
+  color: colors.ink,
+};
+
+/** Placeholder color for text fields. */
+export const placeholderColor = colors.inkFaint;
 
 /** Each family member gets a stable avatar color. Contrast with white text is at least 3:1 for the large initial. */
 const MEMBER_COLORS = ['#FF7A59', '#0F8A8A', '#6D3FF0', '#3B5BFD', '#D9467A', '#2F8F3A', '#C26A00', '#8E44AD'];

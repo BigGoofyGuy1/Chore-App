@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { createInvite } from '../utils/callableFunctions';
+import { cardShadow, colors, fonts, radii, text } from '../theme';
 
 type InviteRole = 'parent' | 'child';
 
@@ -59,7 +61,12 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Invite Someone</Text>
+      <View style={styles.titleRow}>
+        <View style={styles.titleIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Ionicons name="person-add" size={20} color={colors.done} />
+        </View>
+        <Text style={styles.title}>Invite someone</Text>
+      </View>
       <Text style={styles.helper}>Create a one-time code for the next person joining your family.</Text>
 
       <View style={styles.actions}>
@@ -72,7 +79,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
           disabled={creatingRole !== null}
         >
           {creatingRole === 'child' ? (
-            <ActivityIndicator color="#FFF" />
+            <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.primaryButtonText}>Create Child Invite</Text>
           )}
@@ -87,7 +94,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
           disabled={creatingRole !== null}
         >
           {creatingRole === 'parent' ? (
-            <ActivityIndicator color="#1D4ED8" />
+            <ActivityIndicator color={colors.primaryDark} />
           ) : (
             <Text style={styles.secondaryButtonText}>Create Parent Invite</Text>
           )}
@@ -108,7 +115,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
             disabled={sharingInvite}
           >
             {sharingInvite ? (
-              <ActivityIndicator color="#1D4ED8" />
+              <ActivityIndicator color={colors.primaryDark} />
             ) : (
               <Text style={styles.secondaryButtonText}>Share Invite Link</Text>
             )}
@@ -121,31 +128,38 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFF',
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
     padding: 18,
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    marginTop: 16,
+    ...cardShadow,
   },
-  title: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  helper: { color: '#64748B', fontSize: 13, lineHeight: 18, marginTop: 5 },
-  actions: { gap: 12, marginTop: 16 },
-  primaryButton: { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  primaryButtonText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
-  secondaryButton: {
-    backgroundColor: '#EFF6FF',
-    borderRadius: 12,
-    paddingVertical: 14,
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  titleIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.doneSoft,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    justifyContent: 'center',
   },
-  secondaryButtonText: { color: '#1D4ED8', fontWeight: '700', fontSize: 16 },
+  title: text.sectionTitle,
+  helper: { ...text.meta, fontSize: 14, lineHeight: 20, marginTop: 8 },
+  actions: { gap: 10, marginTop: 16 },
+  primaryButton: { backgroundColor: colors.primary, borderRadius: 16, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  primaryButtonText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 17 },
+  secondaryButton: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 16,
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryButtonText: { color: colors.primaryDark, fontFamily: fonts.bodyHeavy, fontSize: 16 },
   disabledButton: { opacity: 0.6 },
-  inviteBox: { marginTop: 16, padding: 16, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
-  inviteLabel: { fontSize: 14, fontWeight: '600', color: '#64748B' },
-  inviteCode: { marginTop: 8, fontSize: 24, fontWeight: '800', letterSpacing: 2, color: '#0F172A' },
-  inviteLink: { marginTop: 8, color: '#2563EB', fontWeight: '600' },
-  shareButton: { marginTop: 16 },
+  inviteBox: { marginTop: 16, padding: 16, borderRadius: radii.md, backgroundColor: colors.ground, alignItems: 'center' },
+  inviteLabel: { ...text.eyebrow, textTransform: 'uppercase' },
+  inviteCode: { marginTop: 6, fontFamily: fonts.displayBold, fontSize: 30, letterSpacing: 4, color: colors.ink },
+  inviteLink: { marginTop: 4, color: colors.primaryDark, fontFamily: fonts.bodyBold, fontSize: 13 },
+  shareButton: { marginTop: 14, alignSelf: 'stretch' },
 });

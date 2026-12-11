@@ -72,7 +72,7 @@ describe('ParentDashboard', () => {
 
   it('shows the settings gear on the parent Family screen', async () => {
     const onOpenSettings = jest.fn();
-    const { getByLabelText, getByText, queryByText } = await render(
+    const { getByLabelText, queryByText } = await render(
       <FamilyScreen
         profile={parentProfile}
         familyMembers={[]}
@@ -82,7 +82,7 @@ describe('ParentDashboard', () => {
     );
 
     expect(queryByText(/Invite Someone/)).toBeNull();
-    expect(getByText('Parent (parent)')).toBeOnTheScreen();
+    expect(getByLabelText('Parent, parent, 0 points')).toBeOnTheScreen();
     fireEvent.press(getByLabelText('Open parent settings'));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });

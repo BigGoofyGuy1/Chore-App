@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { db } from '../firebase';
 import {
@@ -15,7 +15,10 @@ import {
   where
 } from '@react-native-firebase/firestore';
 import { PointsLog, Profile, Redemption, Reward } from '../types';
+import { Ionicons } from '@expo/vector-icons';
 import { RewardCard } from '../components/RewardCard';
+import { Avatar } from '../components/Avatar';
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 import { snapshotExists } from '../utils/firestoreSnapshot';
 
 interface StoreScreenProps {
@@ -29,21 +32,47 @@ type AdjustDirection = 'add' | 'remove';
 type CollapsibleCardProps = {
   title: string;
   subtitle?: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  tint?: { soft: string; ink: string };
+  badge?: number;
   children: React.ReactNode;
   defaultOpen?: boolean;
 };
 
-const CollapsibleCard: React.FC<CollapsibleCardProps> = ({ title, subtitle, children, defaultOpen = false }) => {
+const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
+  title,
+  subtitle,
+  icon,
+  tint = { soft: colors.primarySoft, ink: colors.primaryDark },
+  badge,
+  children,
+  defaultOpen = false,
+}) => {
   const [open, setOpen] = useState(defaultOpen);
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity style={styles.cardHeader} onPress={() => setOpen(prev => !prev)}>
-        <View style={{ flex: 1 }}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${title}${badge ? `, ${badge} waiting` : ''}`}
+        accessibilityHint={open ? 'Hides this section' : 'Shows this section'}
+        style={styles.cardHeader}
+        onPress={() => setOpen(prev => !prev)}
+      >
+        <View style={[styles.cardIcon, { backgroundColor: tint.soft }]}>
+          <Ionicons name={icon} size={20} color={tint.ink} />
+        </View>
+        <View style={styles.cardHeaderCopy}>
           <Text style={styles.cardTitle}>{title}</Text>
           {!!subtitle && <Text style={styles.cardSubtitle}>{subtitle}</Text>}
         </View>
-        <Text style={styles.cardToggle}>{open ? 'Hide' : 'Show'}</Text>
+        {badge ? (
+          <View style={styles.cardBadge}>
+            <Text style={styles.cardBadgeText}>{badge}</Text>
+          </View>
+        ) : null}
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={22} color={colors.inkMuted} />
       </TouchableOpacity>
       {open && <View style={styles.cardBody}>{children}</View>}
     </View>
@@ -403,23 +432,96 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
   const getRedemptionStatusStyle = (status: Redemption['status']) => {
     switch (status) {
       case 'approved':
-        return { label: 'Approved', color: '#10B981' };
+        return { label: 'Approved', color: colors.done, soft: colors.doneSoft };
       case 'denied':
-        return { label: 'Denied', color: '#EF4444' };
+        return { label: 'Denied', color: colors.redo, soft: colors.redoSoft };
       case 'pending':
       default:
-        return { label: 'Pending', color: '#F59E0B' };
+        return { label: 'Pending', color: colors.pointsInk, soft: colors.pointsSoft };
     }
   };
 
+  const pointsTint = { soft: colors.pointsSoft, ink: colors.pointsInk };
+  const doneTint = { soft: colors.doneSoft, ink: colors.done };
+  const bountyTint = { soft: colors.bountySoft, ink: colors.bountyInk };
+
   return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.title}>Store & Points</Text>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.eyebrow}>STORE</Text>
+      <Text style={styles.title}>Rewards & points</Text>
+
+      {profile.role === 'child' && (
+        <View style={styles.walletCard} accessible accessibilityLabel={`Your wallet: ${currentMember?.points || 0} points`}>
+          <View style={styles.walletIcon}>
+            <Ionicons name="star" size={30} color={colors.white} />
+          </View>
+          <View style={styles.walletCopy}>
+            <Text style={styles.walletLabel}>Your Wallet</Text>
+            <Text style={styles.walletPoints}>{currentMember?.points || 0}</Text>
+            <Text style={styles.walletSub}>Total Points</Text>
+          </View>
+        </View>
+      )}
+
+      {profile.role === 'parent' && (
+        <CollapsibleCard
+          title="Redemption Requests"
+          subtitle="Approve or deny reward requests"
+          icon="mail-unread"
+          tint={doneTint}
+          badge={pendingRedemptions.length}
+          defaultOpen={pendingRedemptions.length > 0}
+        >
+          {pendingRedemptions.length === 0 && (
+            <Text style={styles.emptyText}>No pending requests.</Text>
+          )}
+          {pendingRedemptions.map(req => {
+            const status = getRedemptionStatusStyle(req.status);
+            const isBusy = redemptionActionId === req.id;
+            return (
+              <View key={req.id} style={styles.redemptionRow}>
+                <View style={styles.redemptionHeader}>
+                  <Avatar uid={req.requesterUid} name={req.requesterName} size={36} />
+                  <View style={styles.redemptionCopy}>
+                    <Text style={styles.redemptionTitle}>{req.rewardTitle}</Text>
+                    <Text style={styles.redemptionMeta}>
+                      {req.requesterName} · {formatTimestamp(req.createdAt)}
+                    </Text>
+                  </View>
+                  <View style={[styles.statusPill, { backgroundColor: status.soft }]}>
+                    <Text style={[styles.statusPillText, { color: status.color }]}>{status.label}</Text>
+                  </View>
+                </View>
+                <View style={styles.redemptionActions}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={[styles.denyBtn, isBusy && styles.actionBtnDisabled]}
+                    onPress={() => denyRedemption(req)}
+                    disabled={isBusy}
+                  >
+                    <Text style={styles.denyBtnText}>Deny</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={[styles.approveBtn, isBusy && styles.actionBtnDisabled]}
+                    onPress={() => approveRedemption(req)}
+                    disabled={isBusy}
+                  >
+                    <Text style={styles.approveBtnText}>Approve −{req.points} pts</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })}
+        </CollapsibleCard>
+      )}
 
       {profile.role === 'parent' && (
         <CollapsibleCard
           title="Quick Adjust Points"
           subtitle="Add or remove points with notes"
+          icon="swap-vertical"
+          tint={pointsTint}
         >
           <Text style={styles.inputLabel}>Select Member</Text>
           <View style={styles.memberPicker}>
@@ -428,11 +530,16 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
               return (
                 <TouchableOpacity
                   key={member.uid}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   style={[styles.memberChip, active && styles.memberChipActive]}
                   onPress={() => setAdjMemberId(member.uid)}
                 >
-                  <Text style={[styles.memberChipText, active && styles.memberChipTextActive]}>{member.displayName}</Text>
-                  <Text style={[styles.memberChipSub, active && styles.memberChipTextActive]}>{member.points || 0} pts</Text>
+                  <Avatar uid={member.uid} name={member.displayName} size={30} />
+                  <View>
+                    <Text style={[styles.memberChipText, active && styles.memberChipTextActive]}>{member.displayName}</Text>
+                    <Text style={[styles.memberChipSub, active && styles.memberChipTextActive]}>{member.points || 0} pts</Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
@@ -442,124 +549,90 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
           <TextInput
             style={styles.input}
             placeholder="10"
+            placeholderTextColor={placeholderColor}
             value={adjPoints}
             onChangeText={setAdjPoints}
             keyboardType="numeric"
+            accessibilityLabel="Points"
           />
 
           <Text style={styles.inputLabel}>Notes</Text>
           <TextInput
             style={[styles.input, styles.inputNote]}
             placeholder="Why are you adjusting points?"
+            placeholderTextColor={placeholderColor}
             value={adjNote}
             onChangeText={setAdjNote}
             multiline
             numberOfLines={3}
+            accessibilityLabel="Notes"
           />
 
           <View style={styles.actionRow}>
             <TouchableOpacity
-              style={[styles.actionBtn, styles.actionBtnSpacer, adjusting && styles.actionBtnDisabled]}
-              onPress={() => applyAdjustment('add')}
-              disabled={adjusting}
-            >
-              <Text style={styles.actionBtnText}>Add Points</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.actionBtnDanger, adjusting && styles.actionBtnDisabled]}
+              accessibilityRole="button"
+              style={[styles.denyBtn, adjusting && styles.actionBtnDisabled]}
               onPress={() => applyAdjustment('remove')}
               disabled={adjusting}
             >
-              <Text style={[styles.actionBtnText, styles.actionBtnTextLight]}>Remove Points</Text>
+              <Text style={styles.denyBtnText}>Remove Points</Text>
             </TouchableOpacity>
-          </View>
-        </CollapsibleCard>
-      )}
-
-      {profile.role === 'child' && (
-        <CollapsibleCard title="Your Wallet" subtitle="Your current points" defaultOpen>
-          <View style={[styles.walletCard, { backgroundColor: '#2563EB', alignItems: 'center' }]}>
-            <Text style={{ color: '#FFF', fontSize: 16, fontWeight: '600' }}>Your Wallet</Text>
-            <Text style={{ color: '#FFF', fontSize: 48, fontWeight: '900' }}>{currentMember?.points || 0}</Text>
-            <Text style={{ color: '#BFDBFE', fontSize: 14 }}>Total Points</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={[styles.approveBtn, adjusting && styles.actionBtnDisabled]}
+              onPress={() => applyAdjustment('add')}
+              disabled={adjusting}
+            >
+              <Text style={styles.approveBtnText}>Add Points</Text>
+            </TouchableOpacity>
           </View>
         </CollapsibleCard>
       )}
 
       {profile.role === 'parent' && (
-        <CollapsibleCard title="Manage Rewards" subtitle="Create new rewards">
-          <TextInput style={styles.input} placeholder="Reward Name" value={rTitle} onChangeText={setRTitle} />
+        <CollapsibleCard title="Manage Rewards" subtitle="Create new rewards" icon="add-circle">
+          <Text style={styles.inputLabel}>Reward</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Reward Name"
+            placeholderTextColor={placeholderColor}
+            value={rTitle}
+            onChangeText={setRTitle}
+            accessibilityLabel="Reward name"
+          />
+          <Text style={styles.inputLabel}>Cost</Text>
           <TextInput
             style={styles.input}
             placeholder="Points Cost"
+            placeholderTextColor={placeholderColor}
             value={rPoints}
             onChangeText={setRPoints}
             keyboardType="numeric"
+            accessibilityLabel="Points cost"
           />
-          <TouchableOpacity style={styles.secondaryBtn} onPress={addReward}>
-            <Text style={styles.secondaryBtnText}>Add New Reward</Text>
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={addReward}>
+            <Text style={styles.primaryBtnText}>Add New Reward</Text>
           </TouchableOpacity>
         </CollapsibleCard>
       )}
 
-      {profile.role === 'parent' && (
-        <CollapsibleCard title="Redemption Requests" subtitle="Approve or deny reward requests">
-          {pendingRedemptions.length === 0 && (
-            <Text style={styles.emptyText}>No pending requests.</Text>
-          )}
-          {pendingRedemptions.map(req => {
-            const status = getRedemptionStatusStyle(req.status);
-            const isBusy = redemptionActionId === req.id;
-            return (
-              <View key={req.id} style={styles.redemptionRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.redemptionTitle}>{req.rewardTitle}</Text>
-                  <Text style={styles.redemptionMeta}>
-                    {req.requesterName} · {req.points} pts · {formatTimestamp(req.createdAt)}
-                  </Text>
-                </View>
-                <View style={styles.redemptionActions}>
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.actionBtnSpacer, isBusy && styles.actionBtnDisabled]}
-                    onPress={() => approveRedemption(req)}
-                    disabled={isBusy}
-                  >
-                    <Text style={styles.actionBtnText}>Approve</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.actionBtnDanger, isBusy && styles.actionBtnDisabled]}
-                    onPress={() => denyRedemption(req)}
-                    disabled={isBusy}
-                  >
-                    <Text style={[styles.actionBtnText, styles.actionBtnTextLight]}>Deny</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={[styles.statusPill, { backgroundColor: status.color }]}>
-                  <Text style={styles.statusPillText}>{status.label}</Text>
-                </View>
-              </View>
-            );
-          })}
-        </CollapsibleCard>
-      )}
-
       {profile.role === 'child' && (
-        <CollapsibleCard title="My Requests" subtitle="Track your reward requests">
+        <CollapsibleCard title="My Requests" subtitle="Track your reward requests" icon="time" tint={bountyTint}>
           {myRedemptions.length === 0 && (
             <Text style={styles.emptyText}>No requests yet.</Text>
           )}
           {myRedemptions.map(req => {
             const status = getRedemptionStatusStyle(req.status);
             return (
-              <View key={req.id} style={styles.redemptionRow}>
-                <View style={{ flex: 1 }}>
+              <View key={req.id} style={[styles.redemptionRow, styles.redemptionHeader]}>
+                <View style={styles.redemptionCopy}>
                   <Text style={styles.redemptionTitle}>{req.rewardTitle}</Text>
                   <Text style={styles.redemptionMeta}>
                     {req.points} pts · {formatTimestamp(req.createdAt)}
                   </Text>
                 </View>
-                <View style={[styles.statusPill, { backgroundColor: status.color }]}>
-                  <Text style={styles.statusPillText}>{status.label}</Text>
+                <View style={[styles.statusPill, { backgroundColor: status.soft }]}>
+                  <Text style={[styles.statusPillText, { color: status.color }]}>{status.label}</Text>
                 </View>
               </View>
             );
@@ -567,30 +640,38 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         </CollapsibleCard>
       )}
 
-      <CollapsibleCard title="Family Points" subtitle="Tap a member to view their points log">
+      <CollapsibleCard title="Family Points" subtitle="Tap a member to view their points log" icon="people" tint={pointsTint}>
         {sortedMembers.length === 0 && <Text style={styles.emptyText}>No family members yet.</Text>}
         {sortedMembers.map(member => {
           return (
             <TouchableOpacity
               key={member.uid}
+              accessibilityRole="button"
+              accessibilityLabel={`${member.displayName}, ${member.points || 0} points. Open points log`}
               style={styles.memberRow}
               onPress={() => {
                 setSelectedMemberId(member.uid);
                 setLogsModalVisible(true);
               }}
             >
-              <View style={{ flex: 1 }}>
+              <Avatar uid={member.uid} name={member.displayName} size={36} />
+              <View style={styles.memberCopy}>
                 <Text style={styles.memberName}>{member.displayName}</Text>
                 <Text style={styles.memberRole}>{member.role === 'parent' ? 'Parent' : 'Child'}</Text>
               </View>
-              <Text style={styles.memberPoints}>{member.points || 0} Pts</Text>
+              <Text style={styles.memberPoints}>{member.points || 0} pts</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkFaint} />
             </TouchableOpacity>
           );
         })}
       </CollapsibleCard>
 
-      <CollapsibleCard title="Available Rewards" subtitle="Redeem points or pin a goal" defaultOpen={profile.role === 'child'}>
-        {rewards.length === 0 && <Text style={styles.emptyText}>No rewards added yet.</Text>}
+      <Text style={styles.sectionTitle}>Available rewards</Text>
+      <Text style={styles.sectionSub}>
+        {profile.role === 'child' ? 'Redeem points or pin a goal' : 'What kids can spend their points on'}
+      </Text>
+      {rewards.length === 0 && <Text style={styles.emptyText}>No rewards added yet.</Text>}
+      <View style={styles.rewardGrid}>
         {rewards.map(r => (
           <RewardCard
             key={r.id}
@@ -603,9 +684,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
             isPinned={currentMember?.pinnedRewardId === r.id}
           />
         ))}
-      </CollapsibleCard>
-
-      <View style={{ height: 100 }} />
+      </View>
 
       <Modal
         visible={logsModalVisible}
@@ -616,11 +695,17 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
+              {selectedMember ? <Avatar uid={selectedMember.uid} name={selectedMember.displayName} size={36} /> : null}
               <Text style={styles.modalTitle}>
                 {selectedMember ? `Points Log: ${selectedMember.displayName}` : "Points Log"}
               </Text>
-              <TouchableOpacity onPress={() => setLogsModalVisible(false)}>
-                <Text style={styles.modalClose}>Close</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close points log"
+                style={styles.modalClose}
+                onPress={() => setLogsModalVisible(false)}
+              >
+                <Ionicons name="close" size={24} color={colors.inkMuted} />
               </TouchableOpacity>
             </View>
 
@@ -633,14 +718,18 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
                 <View>
                   {memberLogs.map(log => {
                     const delta = log.pointsDelta || 0;
-                    const deltaLabel = delta > 0 ? `+${delta} pts` : `${delta} pts`;
+                    const deltaLabel = delta > 0 ? `+${delta}` : `${delta}`;
                     return (
                       <View key={log.id} style={styles.logRow}>
-                        <Text style={[styles.logDelta, delta < 0 && styles.logDeltaNegative]}>{deltaLabel}</Text>
-                        {!!log.note && <Text style={styles.logNote}>{log.note}</Text>}
-                        <Text style={styles.logMeta}>
-                          By {log.createdByName || 'Unknown'} - {formatTimestamp(log.createdAt)}
-                        </Text>
+                        <View style={[styles.logDeltaPill, delta < 0 && styles.logDeltaPillNegative]}>
+                          <Text style={[styles.logDelta, delta < 0 && styles.logDeltaNegative]}>{deltaLabel}</Text>
+                        </View>
+                        <View style={styles.logCopy}>
+                          {!!log.note && <Text style={styles.logNote}>{log.note}</Text>}
+                          <Text style={styles.logMeta}>
+                            By {log.createdByName || 'Unknown'} · {formatTimestamp(log.createdAt)}
+                          </Text>
+                        </View>
                       </View>
                     );
                   })}
@@ -655,54 +744,106 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 20, paddingTop: 40 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A', marginBottom: 12 },
-  card: { backgroundColor: '#FFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', marginTop: 16 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', padding: 16 },
-  cardTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  cardSubtitle: { marginTop: 4, color: '#64748B', fontSize: 12 },
-  cardToggle: { color: '#2563EB', fontWeight: '700', marginLeft: 12 },
+  container: { flex: 1, backgroundColor: colors.ground },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 },
+  eyebrow: text.eyebrow,
+  title: { ...text.screenTitle, marginBottom: 4 },
+  sectionTitle: { ...text.sectionTitle, marginTop: 24 },
+  sectionSub: { ...text.meta, marginBottom: 10 },
+  card: { backgroundColor: colors.surface, borderRadius: radii.lg, marginTop: 12, ...cardShadow },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', padding: 14, minHeight: 64 },
+  cardIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  cardHeaderCopy: { flex: 1 },
+  cardTitle: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
+  cardSubtitle: { ...text.meta, fontSize: 12, marginTop: 1 },
+  cardBadge: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    paddingHorizontal: 6,
+    backgroundColor: colors.streakDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  cardBadgeText: { color: colors.white, fontFamily: fonts.bodyHeavy, fontSize: 12 },
   cardBody: { paddingHorizontal: 16, paddingBottom: 16 },
-  walletCard: { borderRadius: 16, padding: 20, width: '100%' },
-  inputLabel: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0', color: '#0F172A' },
+  walletCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.pointsSoft,
+    borderRadius: radii.xl,
+    padding: 18,
+    marginTop: 12,
+  },
+  walletIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.points,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 16,
+  },
+  walletCopy: { flex: 1 },
+  walletLabel: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.pointsInk },
+  walletPoints: { fontFamily: fonts.displayBold, fontSize: 48, lineHeight: 54, color: colors.pointsInk },
+  walletSub: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.pointsInk },
+  inputLabel: { ...text.label, marginTop: 10 },
+  input: { ...field, marginBottom: 6 },
   inputNote: { height: 90, textAlignVertical: 'top' },
-  secondaryBtn: { backgroundColor: '#F1F5F9', borderRadius: 12, paddingVertical: 14, alignItems: 'center', width: '100%' },
-  secondaryBtnText: { color: '#0F172A', fontWeight: '600' },
-  emptyText: { fontStyle: 'italic', color: '#94A3B8', textAlign: 'center', marginTop: 8 },
-  mutedText: { color: '#94A3B8', marginTop: 8 },
-  actionRow: { flexDirection: 'row' },
-  actionBtn: { flex: 1, backgroundColor: '#0F172A', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  actionBtnSpacer: { marginRight: 12 },
-  actionBtnDanger: { backgroundColor: '#EF4444' },
-  actionBtnText: { color: '#F8FAFC', fontWeight: '700' },
-  actionBtnTextLight: { color: '#FFF' },
+  primaryBtn: { backgroundColor: colors.primary, borderRadius: 16, minHeight: 52, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 18 },
+  emptyText: { ...text.meta, fontStyle: 'italic', textAlign: 'center', marginTop: 8 },
+  mutedText: { ...text.meta, marginTop: 8 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  approveBtn: { flex: 1.4, backgroundColor: colors.done, borderRadius: 14, minHeight: 46, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  approveBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 16, textAlign: 'center' },
+  denyBtn: { flex: 1, borderRadius: 14, minHeight: 46, paddingHorizontal: 8, borderWidth: 2, borderColor: colors.redoBorder, alignItems: 'center', justifyContent: 'center' },
+  denyBtnText: { color: colors.redo, fontFamily: fonts.bodyHeavy, fontSize: 15, textAlign: 'center' },
   actionBtnDisabled: { opacity: 0.6 },
-  memberPicker: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 },
-  memberChip: { backgroundColor: '#F1F5F9', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: '#E2E8F0', marginRight: 8, marginBottom: 8 },
-  memberChipActive: { backgroundColor: '#2563EB', borderColor: '#1D4ED8' },
-  memberChipText: { color: '#0F172A', fontWeight: '600' },
-  memberChipSub: { color: '#64748B', fontSize: 11 },
-  memberChipTextActive: { color: '#EFF6FF' },
-  memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  memberName: { fontWeight: '700', color: '#0F172A' },
-  memberRole: { color: '#64748B', fontSize: 12 },
-  memberPoints: { fontWeight: '800', color: '#10B981' },
-  logRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
-  logDelta: { fontWeight: '800', color: '#10B981', marginBottom: 2 },
-  logDeltaNegative: { color: '#EF4444' },
-  logNote: { color: '#0F172A' },
-  logMeta: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
-  redemptionRow: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  redemptionTitle: { fontWeight: '700', color: '#0F172A' },
-  redemptionMeta: { color: '#64748B', fontSize: 12, marginTop: 2 },
-  redemptionActions: { flexDirection: 'row', marginTop: 10 },
-  statusPill: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginTop: 10 },
-  statusPillText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '80%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  modalClose: { color: '#2563EB', fontWeight: '600' }
+  memberPicker: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  memberChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.ground,
+    paddingVertical: 5,
+    paddingLeft: 5,
+    paddingRight: 14,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colors.line,
+  },
+  memberChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  memberChipText: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.ink },
+  memberChipSub: { fontFamily: fonts.bodyBold, fontSize: 12, color: colors.inkMuted },
+  memberChipTextActive: { color: colors.white },
+  memberRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.line },
+  memberCopy: { flex: 1, marginLeft: 12 },
+  memberName: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.ink },
+  memberRole: { ...text.meta, fontSize: 12 },
+  memberPoints: { fontFamily: fonts.displayBold, fontSize: 16, color: colors.pointsInk, marginRight: 6 },
+  rewardGrid: { gap: 10 },
+  logRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.line },
+  logDeltaPill: { minWidth: 56, alignItems: 'center', backgroundColor: colors.doneSoft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 4, marginRight: 12 },
+  logDeltaPillNegative: { backgroundColor: colors.redoSoft },
+  logDelta: { fontFamily: fonts.displayBold, fontSize: 15, color: colors.done },
+  logDeltaNegative: { color: colors.redo },
+  logCopy: { flex: 1 },
+  logNote: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
+  logMeta: { ...text.meta, fontSize: 12, marginTop: 2 },
+  redemptionRow: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.line },
+  redemptionHeader: { flexDirection: 'row', alignItems: 'center' },
+  redemptionCopy: { flex: 1, marginHorizontal: 10 },
+  redemptionTitle: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink },
+  redemptionMeta: { ...text.meta, fontSize: 12, marginTop: 2 },
+  redemptionActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  statusPill: { borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  statusPillText: { fontSize: 12, fontFamily: fonts.bodyHeavy },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(27,27,58,0.45)', justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '80%' },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  modalTitle: { flex: 1, fontFamily: fonts.display, fontSize: 20, color: colors.ink },
+  modalClose: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center' },
 });
-

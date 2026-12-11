@@ -3,6 +3,13 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Profile } from '../types';
 import { AppVersionInfo } from '../components/AppVersionInfo';
+import { Avatar } from '../components/Avatar';
+import { cardShadow, colors, fonts, radii, text } from '../theme';
+
+const roleLabel = (role: string | null | undefined) => {
+  const value = typeof role === 'string' ? role.trim() : '';
+  return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : 'Member';
+};
 
 interface FamilyScreenProps {
   profile: Profile;
@@ -25,9 +32,12 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
     : [profile, ...listedMembers];
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.header}>
-        <Text style={styles.title}>Family Hub</Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.eyebrow}>FAMILY HUB</Text>
+          <Text style={styles.title}>Your family</Text>
+        </View>
         {isParent && onOpenSettings ? (
           <TouchableOpacity
             accessibilityRole="button"
@@ -35,53 +45,102 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
             style={styles.settingsButton}
             onPress={onOpenSettings}
           >
-            <Ionicons name="settings-sharp" size={21} color="#475569" />
+            <Ionicons name="settings-sharp" size={22} color={colors.primaryDark} />
           </TouchableOpacity>
         ) : null}
       </View>
-      
-      <View style={styles.formCard}>
-        <Text style={styles.sectionTitle}>Balances</Text>
-        {validMembers.length ? (
-          validMembers.map((c) => (
-            <View key={c.uid} style={styles.miniChoreRow}>
-              <Text style={styles.childName}>{c.displayName} ({c.role})</Text>
-              <Text style={styles.points}>{c.points || 0} Pts</Text>
+
+      <Text style={styles.sectionTitle}>Balances</Text>
+      {validMembers.length ? (
+        validMembers.map((c) => {
+          const isMe = c.uid === profile.uid;
+          return (
+            <View
+              key={c.uid}
+              style={styles.memberCard}
+              accessible
+              accessibilityLabel={`${c.displayName}, ${c.role}, ${c.points || 0} points`}
+            >
+              <Avatar uid={c.uid} name={c.displayName} size={46} />
+              <View style={styles.memberCopy}>
+                <Text style={styles.childName}>
+                  {c.displayName}
+                  {isMe ? <Text style={styles.meTag}>  (you)</Text> : null}
+                </Text>
+                <Text style={styles.roleText}>{roleLabel(c.role)}</Text>
+              </View>
+              <View style={styles.pointsPill}>
+                <Ionicons name="star" size={14} color={colors.points} />
+                <Text style={styles.points}>{c.points || 0}</Text>
+              </View>
             </View>
-          ))
-        ) : (
-          <Text style={styles.emptyText}>No family members are available yet.</Text>
-        )}
-      </View>
-      
-      <TouchableOpacity style={{ marginTop: 40, alignItems: 'center' }} onPress={onSignOut}>
-        <Text style={styles.linkText}>Sign Out</Text>
+          );
+        })
+      ) : (
+        <Text style={styles.emptyText}>No family members are available yet.</Text>
+      )}
+
+      <TouchableOpacity accessibilityRole="button" style={styles.signOutButton} onPress={onSignOut}>
+        <Ionicons name="log-out-outline" size={20} color={colors.redo} />
+        <Text style={styles.signOutText}>Sign Out</Text>
       </TouchableOpacity>
       <AppVersionInfo />
-      <View style={{ height: 100 }} />
     </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 20, paddingTop: 40 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
+  container: { flex: 1, backgroundColor: colors.ground },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
+  headerCopy: { flex: 1 },
+  eyebrow: text.eyebrow,
+  title: text.screenTitle,
   settingsButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: colors.primarySoft,
   },
-  formCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, marginTop: 20, borderWidth: 1, borderColor: '#E2E8F0', width: '100%' },
-  sectionTitle: { fontSize: 18, fontWeight: '700', marginBottom: 15 },
-  miniChoreRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderColor: '#F1F5F9' },
-  childName: { fontSize: 16, fontWeight: '600' },
-  points: { fontWeight: '800', color: '#10B981' },
-  emptyText: { color: '#64748B', fontStyle: 'italic' },
-  linkText: { color: '#2563EB', fontWeight: '600' },
+  sectionTitle: { ...text.sectionTitle, marginBottom: 10 },
+  memberCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: 12,
+    marginBottom: 10,
+    ...cardShadow,
+  },
+  memberCopy: { flex: 1, marginLeft: 12 },
+  childName: { fontFamily: fonts.bodyHeavy, fontSize: 17, color: colors.ink },
+  meTag: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.inkMuted },
+  roleText: { ...text.meta, marginTop: 1 },
+  pointsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.pointsSofter,
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  points: { fontFamily: fonts.displayBold, fontSize: 17, color: colors.pointsInk },
+  emptyText: { ...text.meta, fontStyle: 'italic' },
+  signOutButton: {
+    marginTop: 28,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 22,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.redoBorder,
+    backgroundColor: colors.surface,
+  },
+  signOutText: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.redo },
 });

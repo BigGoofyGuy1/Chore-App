@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { Ionicons } from '@expo/vector-icons';
 import {
   addDoc,
   collection,
@@ -23,6 +24,8 @@ import { ChoreSchedule, ChoreTemplate, Profile, Weekday } from '../types';
 import { notifyChoreAssigned } from '../utils/callableFunctions';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import { dateKey, formatSchedule, nextScheduledDate, WEEKDAY_LABELS } from '../utils/schedule';
+import { Avatar } from '../components/Avatar';
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 
 interface AssignScreenProps {
   profile: Profile;
@@ -239,38 +242,63 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     }
   };
 
+  const renderPersonChip = (member: Profile) => {
+    const active = selectedUid === member.uid;
+    return (
+      <TouchableOpacity
+        key={member.uid}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        style={[styles.personChip, active && styles.personChipActive]}
+        onPress={() => setSelectedUid(member.uid)}
+      >
+        <Avatar uid={member.uid} name={member.displayName} size={30} />
+        <Text style={[styles.personChipText, active && styles.personChipTextActive]}>{member.displayName}</Text>
+      </TouchableOpacity>
+    );
+  };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Assign & Schedule</Text>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.eyebrow}>ASSIGN</Text>
+      <Text style={styles.title}>Assign & schedule</Text>
 
       {activeTemplates.length ? (
         <View style={styles.formCard}>
-          <Text style={styles.sectionTitle}>Reusable Templates</Text>
+          <Text style={styles.sectionTitle}>Reusable templates</Text>
           <Text style={styles.helperText}>Tap a template to fill the form, then choose a date and assign it again.</Text>
-          {activeTemplates.map((template) => (
-            <TouchableOpacity
-              key={template.id}
-              accessibilityRole="button"
-              style={[styles.templateRow, selectedTemplateId === template.id && styles.templateRowActive]}
-              onPress={() => applyTemplate(template)}
-            >
-              <View style={styles.templateCopy}>
-                <Text style={styles.templateTitle}>{template.title}</Text>
-                <Text style={styles.templateMeta}>
-                  {template.active ? formatSchedule(template.schedule) : 'Reusable one-time template'} · {template.points} pts
-                </Text>
-              </View>
-              <Text style={styles.templateUse}>Use</Text>
-            </TouchableOpacity>
-          ))}
+          {activeTemplates.map((template) => {
+            const active = selectedTemplateId === template.id;
+            return (
+              <TouchableOpacity
+                key={template.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.templateRow, active && styles.templateRowActive]}
+                onPress={() => applyTemplate(template)}
+              >
+                <View style={[styles.templateIcon, template.isBounty && styles.templateIconBounty]}>
+                  <Ionicons name={template.active ? 'repeat' : 'copy-outline'} size={18} color={template.isBounty ? colors.bountyInk : colors.primaryDark} />
+                </View>
+                <View style={styles.templateCopy}>
+                  <Text style={styles.templateTitle}>{template.title}</Text>
+                  <Text style={styles.templateMeta}>
+                    {template.active ? formatSchedule(template.schedule) : 'Reusable one-time template'} · {template.points} pts
+                  </Text>
+                </View>
+                <Text style={styles.templateUse}>Use</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       ) : null}
 
       <View style={styles.formCard}>
         {selectedTemplateId ? (
           <View style={styles.selectedTemplateBanner}>
+            <Ionicons name="copy" size={16} color={colors.primaryDark} />
             <Text style={styles.selectedTemplateText}>Using a saved template</Text>
-            <TouchableOpacity accessibilityRole="button" onPress={resetForm}>
+            <TouchableOpacity accessibilityRole="button" onPress={resetForm} style={styles.clearTemplateButton}>
               <Text style={styles.clearTemplateText}>Clear</Text>
             </TouchableOpacity>
           </View>
@@ -282,11 +310,22 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           value={title}
           onChangeText={setTitle}
           placeholder="e.g., Empty the dishwasher"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={placeholderColor}
+          accessibilityLabel="Title"
         />
 
         <Text style={styles.inputLabel}>Points</Text>
-        <TextInput style={styles.input} value={pts} onChangeText={setPts} keyboardType="numeric" />
+        <View style={styles.pointsField}>
+          <Ionicons name="star" size={20} color={colors.points} />
+          <TextInput
+            style={styles.pointsInput}
+            value={pts}
+            onChangeText={setPts}
+            keyboardType="numeric"
+            accessibilityLabel="Points"
+          />
+          <Text style={styles.pointsSuffix}>pts</Text>
+        </View>
 
         <Text style={styles.inputLabel}>Description (Optional)</Text>
         <TextInput
@@ -295,55 +334,45 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           onChangeText={setDesc}
           multiline
           placeholder="What does done look like?"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={placeholderColor}
+          accessibilityLabel="Description"
         />
 
         <Text style={styles.inputLabel}>To Whom?</Text>
-        <View style={styles.chipRow}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={[styles.chip, selectedUid === 'BOUNTY' && styles.chipActive]}
-            onPress={() => setSelectedUid('BOUNTY')}
-          >
-            <Text style={[styles.chipText, selectedUid === 'BOUNTY' && styles.chipTextActive]}>Bounty (Optional)</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ selected: selectedUid === 'BOUNTY' }}
+          style={[styles.bountyChip, selectedUid === 'BOUNTY' && styles.bountyChipActive]}
+          onPress={() => setSelectedUid('BOUNTY')}
+        >
+          <Ionicons name="trophy" size={18} color={selectedUid === 'BOUNTY' ? colors.white : colors.bounty} />
+          <Text style={[styles.bountyChipText, selectedUid === 'BOUNTY' && styles.personChipTextActive]}>Bounty (Optional)</Text>
+          <Text style={[styles.bountyChipHint, selectedUid === 'BOUNTY' && styles.personChipTextActive]}>anyone can grab it</Text>
+        </TouchableOpacity>
         {children.length ? <Text style={styles.groupLabel}>Children</Text> : null}
         <View style={styles.chipRow}>
-          {children.map((member) => (
-            <TouchableOpacity
-              key={member.uid}
-              accessibilityRole="button"
-              style={[styles.chip, selectedUid === member.uid && styles.chipActive]}
-              onPress={() => setSelectedUid(member.uid)}
-            >
-              <Text style={[styles.chipText, selectedUid === member.uid && styles.chipTextActive]}>{member.displayName}</Text>
-            </TouchableOpacity>
-          ))}
+          {children.map(renderPersonChip)}
         </View>
         {parents.length ? <Text style={styles.groupLabel}>Parents</Text> : null}
         <View style={styles.chipRow}>
-          {parents.map((member) => (
-            <TouchableOpacity
-              key={member.uid}
-              accessibilityRole="button"
-              style={[styles.chip, selectedUid === member.uid && styles.chipActive]}
-              onPress={() => setSelectedUid(member.uid)}
-            >
-              <Text style={[styles.chipText, selectedUid === member.uid && styles.chipTextActive]}>{member.displayName}</Text>
-            </TouchableOpacity>
-          ))}
+          {parents.map(renderPersonChip)}
         </View>
 
-        <Text style={styles.inputLabel}>Schedule</Text>
+        <Text style={[styles.inputLabel, styles.inputLabelSpaced]}>Schedule</Text>
         <View style={styles.segmentedRow}>
           {(['once', 'weekdays'] as const).map((mode) => (
             <TouchableOpacity
               key={mode}
               accessibilityRole="button"
+              accessibilityState={{ selected: scheduleMode === mode }}
               style={[styles.segmentButton, scheduleMode === mode && styles.segmentButtonActive]}
               onPress={() => setScheduleMode(mode)}
             >
+              <Ionicons
+                name={mode === 'once' ? 'calendar-clear' : 'repeat'}
+                size={16}
+                color={scheduleMode === mode ? colors.primaryDark : colors.inkMuted}
+              />
               <Text style={[styles.segmentText, scheduleMode === mode && styles.segmentTextActive]}>
                 {mode === 'once' ? 'One time' : 'Weekdays'}
               </Text>
@@ -358,6 +387,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
                 key={weekday.value}
                 accessibilityRole="button"
                 accessibilityLabel={weekday.label}
+                accessibilityState={{ selected: weekdays.includes(weekday.value) }}
                 style={[styles.weekdayButton, weekdays.includes(weekday.value) && styles.weekdayButtonActive]}
                 onPress={() => toggleWeekday(weekday.value)}
               >
@@ -369,11 +399,13 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           </View>
         ) : (
           <TouchableOpacity accessibilityRole="button" style={styles.inputButton} onPress={() => setShowDatePicker(true)}>
+            <Ionicons name="calendar-outline" size={20} color={colors.primaryDark} />
             <Text style={styles.inputButtonText}>{date.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}</Text>
           </TouchableOpacity>
         )}
 
         <TouchableOpacity accessibilityRole="button" style={styles.inputButton} onPress={() => setShowTimePicker(true)}>
+          <Ionicons name="time-outline" size={20} color={colors.primaryDark} />
           <Text style={styles.inputButtonText}>{time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
         </TouchableOpacity>
 
@@ -408,7 +440,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
             onPress={() => setSaveAsTemplate((current) => !current)}
           >
             <View style={[styles.checkbox, saveAsTemplate && styles.checkboxActive]}>
-              {saveAsTemplate ? <Text style={styles.checkboxMark}>✓</Text> : null}
+              {saveAsTemplate ? <Ionicons name="checkmark" size={16} color={colors.white} /> : null}
             </View>
             <View style={styles.checkboxCopy}>
               <Text style={styles.checkboxTitle}>Save as reusable template</Text>
@@ -424,7 +456,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           disabled={saving}
         >
           {saving ? (
-            <ActivityIndicator color="#FFF" />
+            <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.primaryBtnText}>{scheduleMode === 'weekdays' ? 'Create Routine' : 'Assign Chore'}</Text>
           )}
@@ -435,49 +467,93 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  content: { paddingHorizontal: 20, paddingTop: 40, paddingBottom: 120 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A' },
-  helperText: { marginTop: 4, fontSize: 13, lineHeight: 18, color: '#64748B' },
-  formCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, marginTop: 20, borderWidth: 1, borderColor: '#E2E8F0' },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: '#475569', marginBottom: 8, marginTop: 16 },
-  input: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0', color: '#0F172A' },
-  descriptionInput: { minHeight: 80, textAlignVertical: 'top' },
-  inputButton: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginTop: 10, borderWidth: 1, borderColor: '#E2E8F0' },
-  inputButtonText: { color: '#0F172A', fontWeight: '600' },
+  container: { flex: 1, backgroundColor: colors.ground },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 },
+  eyebrow: text.eyebrow,
+  title: text.screenTitle,
+  sectionTitle: text.sectionTitle,
+  helperText: { ...text.meta, marginTop: 2, lineHeight: 18 },
+  formCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 18, marginTop: 16, ...cardShadow },
+  inputLabel: { ...text.label, marginTop: 14 },
+  inputLabelSpaced: { marginTop: 20 },
+  input: field,
+  descriptionInput: { minHeight: 84, textAlignVertical: 'top' },
+  pointsField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.pointsSofter,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.pointsBorder,
+    paddingHorizontal: 14,
+    minHeight: 50,
+  },
+  pointsInput: { width: 72, fontFamily: fonts.displayBold, fontSize: 20, color: colors.pointsInk, paddingVertical: 8 },
+  pointsSuffix: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.pointsInk },
+  inputButton: { ...field, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  inputButtonText: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
-  chipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  chipText: { color: '#475569', fontWeight: '600', fontSize: 14 },
-  chipTextActive: { color: '#FFF' },
-  groupLabel: { fontSize: 12, fontWeight: '700', color: '#94A3B8', textTransform: 'uppercase', marginTop: 14, marginBottom: 8, marginLeft: 4 },
-  segmentedRow: { flexDirection: 'row', backgroundColor: '#F1F5F9', padding: 4, borderRadius: 12 },
-  segmentButton: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 9 },
-  segmentButtonActive: { backgroundColor: '#FFF' },
-  segmentText: { fontWeight: '600', color: '#64748B' },
-  segmentTextActive: { color: '#0F172A' },
+  personChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 5,
+    paddingRight: 14,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: colors.ground,
+    borderWidth: 2,
+    borderColor: colors.line,
+  },
+  personChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  personChipText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.ink },
+  personChipTextActive: { color: colors.white },
+  bountyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    borderRadius: radii.md,
+    backgroundColor: colors.bountySoft,
+    borderWidth: 2,
+    borderColor: colors.bountySoft,
+  },
+  bountyChipActive: { backgroundColor: colors.bounty, borderColor: colors.bounty },
+  bountyChipText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.bountyInk },
+  bountyChipHint: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.bountyMuted },
+  groupLabel: { ...text.eyebrow, textTransform: 'uppercase', marginTop: 14, marginBottom: 8, marginLeft: 2 },
+  segmentedRow: { flexDirection: 'row', backgroundColor: colors.track, padding: 4, borderRadius: radii.md },
+  segmentButton: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 14 },
+  segmentButtonActive: { backgroundColor: colors.surface },
+  segmentText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.inkMuted },
+  segmentTextActive: { color: colors.primaryDark },
   weekdayRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
-  weekdayButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
-  weekdayButtonActive: { backgroundColor: '#2563EB' },
-  weekdayText: { color: '#64748B', fontWeight: '700' },
-  weekdayTextActive: { color: '#FFF' },
-  checkboxRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18 },
-  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: '#CBD5E1', alignItems: 'center', justifyContent: 'center' },
-  checkboxActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  checkboxMark: { color: '#FFF', fontWeight: '800' },
+  weekdayButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.line },
+  weekdayButtonActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  weekdayText: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted },
+  weekdayTextActive: { color: colors.white },
+  checkboxRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18, minHeight: 44 },
+  checkbox: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center' },
+  checkboxActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   checkboxCopy: { flex: 1, marginLeft: 12 },
-  checkboxTitle: { color: '#0F172A', fontWeight: '700' },
-  primaryBtn: { marginTop: 24, backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  disabledBtn: { backgroundColor: '#94A3B8' },
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
-  templateRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
-  templateRowActive: { backgroundColor: '#EFF6FF' },
+  checkboxTitle: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.ink },
+  primaryBtn: { marginTop: 24, backgroundColor: colors.primary, borderRadius: 16, minHeight: 54, alignItems: 'center', justifyContent: 'center' },
+  disabledBtn: { backgroundColor: colors.inkFaint },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 19 },
+  templateRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, marginTop: 6, borderRadius: 14, minHeight: 56 },
+  templateRowActive: { backgroundColor: colors.primarySoft },
+  templateIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  templateIconBounty: { backgroundColor: colors.bountySoft },
   templateCopy: { flex: 1 },
-  templateTitle: { color: '#0F172A', fontWeight: '700' },
-  templateMeta: { color: '#64748B', fontSize: 12, marginTop: 3 },
-  templateUse: { color: '#2563EB', fontWeight: '700', marginLeft: 12 },
-  selectedTemplateBanner: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#EFF6FF', borderRadius: 10, padding: 12 },
-  selectedTemplateText: { color: '#1D4ED8', fontWeight: '700' },
-  clearTemplateText: { color: '#2563EB', fontWeight: '700' },
+  templateTitle: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.ink },
+  templateMeta: { ...text.meta, fontSize: 12, marginTop: 2 },
+  templateUse: { fontFamily: fonts.bodyHeavy, color: colors.primaryDark, marginLeft: 12 },
+  selectedTemplateBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primarySoft, borderRadius: 14, paddingLeft: 12, marginBottom: 4 },
+  selectedTemplateText: { flex: 1, fontFamily: fonts.bodyHeavy, color: colors.primaryDark },
+  clearTemplateButton: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  clearTemplateText: { fontFamily: fonts.bodyHeavy, color: colors.primaryDark },
 });

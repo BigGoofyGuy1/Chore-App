@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@react-native-firebase/auth";
 import { Profile, Role } from "../types";
 import { createFamily, joinWithInvite } from "../utils/callableFunctions";
 import { registerForPushNotificationsAsync } from "../utils/notifications";
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from "../theme";
 
 type SignupMode = "create" | "join";
 
@@ -90,38 +92,56 @@ export function ProfileSetup({
   };
 
   return (
-    <View style={styles.center}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.center} keyboardShouldPersistTaps="handled">
+      <View style={styles.iconWrap} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Ionicons name="home" size={32} color={colors.white} />
+      </View>
       <Text style={styles.title}>Set up your family</Text>
       <View style={styles.formCard}>
-        <Text style={styles.inputLabel}>What are you doing?</Text>
-        <View style={styles.chipRow}>
+        <Text style={styles.label}>What are you doing?</Text>
+        <View style={styles.segmentRow}>
           {([
-            ...(!user.isAnonymous ? [{ key: "create", label: "Create Family" } as const] : []),
-            { key: "join", label: "Join With Invite" } as const,
-          ]).map((option) => (
-            <TouchableOpacity
-              key={option.key}
-              style={[styles.chip, mode === option.key && styles.chipActive]}
-              onPress={() => setMode(option.key)}
-            >
-              <Text style={[styles.chipText, mode === option.key && styles.chipTextActive]}>
-                {option.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+            ...(!user.isAnonymous ? [{ key: "create", label: "Create Family", icon: "add-circle" } as const] : []),
+            { key: "join", label: "Join With Invite", icon: "key" } as const,
+          ]).map((option) => {
+            const active = mode === option.key;
+            return (
+              <TouchableOpacity
+                key={option.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.segment, active && styles.segmentActive]}
+                onPress={() => setMode(option.key)}
+              >
+                <Ionicons name={option.icon} size={18} color={active ? colors.white : colors.inkMuted} />
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {option.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-        <Text style={styles.inputLabel}>Your Name</Text>
-        <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="e.g. Mom, Billy" />
+        <Text style={[styles.label, styles.labelSpaced]}>Your Name</Text>
+        <TextInput
+          style={styles.input}
+          value={name}
+          onChangeText={setName}
+          placeholder="e.g. Mom, Billy"
+          placeholderTextColor={placeholderColor}
+          accessibilityLabel="Your name"
+        />
         {mode === "join" ? (
           <>
-            <Text style={styles.inputLabel}>Invite Code</Text>
+            <Text style={[styles.label, styles.labelSpaced]}>Invite Code</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, styles.codeInput]}
               value={code}
               onChangeText={setCode}
               placeholder="One-time invite code"
+              placeholderTextColor={placeholderColor}
               autoCapitalize="characters"
               autoCorrect={false}
+              accessibilityLabel="Invite code"
             />
             <Text style={styles.helperText}>
               Invite links open this screen automatically. You can still paste or type the code manually.
@@ -133,7 +153,8 @@ export function ProfileSetup({
           </Text>
         )}
         <TouchableOpacity
-          style={[styles.primaryBtn, { marginTop: 30 }, saving && styles.primaryBtnDisabled]}
+          accessibilityRole="button"
+          style={[styles.primaryBtn, saving && styles.primaryBtnDisabled]}
           onPress={saveProfile}
           disabled={saving}
         >
@@ -142,23 +163,47 @@ export function ProfileSetup({
           </Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
-  formCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, marginTop: 20, borderWidth: 1, borderColor: '#E2E8F0', width: '100%' },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: '#475569', marginBottom: 8, marginTop: 16 },
-  helperText: { fontSize: 14, lineHeight: 20, color: '#64748B', marginTop: 16 },
-  input: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0', color: '#0F172A' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
-  chipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  chipText: { color: '#475569', fontWeight: '600', fontSize: 14 },
-  chipTextActive: { color: '#FFF' },
-  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 14, alignItems: 'center', width: '100%' },
+  screen: { flex: 1, backgroundColor: colors.ground },
+  center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22, paddingVertical: 40 },
+  iconWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    backgroundColor: colors.done,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  title: { ...text.screenTitle, textAlign: 'center' },
+  formCard: { backgroundColor: colors.surface, borderRadius: radii.xl, padding: 20, marginTop: 18, width: '100%', maxWidth: 440, ...cardShadow },
+  label: text.label,
+  labelSpaced: { marginTop: 18 },
+  helperText: { ...text.meta, lineHeight: 19, marginTop: 2 },
+  input: { ...field, marginBottom: 10 },
+  codeInput: { fontFamily: fonts.displayBold, fontSize: 20, letterSpacing: 2 },
+  segmentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  segment: {
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: colors.ground,
+    borderWidth: 2,
+    borderColor: colors.line,
+  },
+  segmentActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  segmentText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.inkMuted },
+  segmentTextActive: { color: colors.white },
+  primaryBtn: { backgroundColor: colors.primary, borderRadius: 16, minHeight: 52, alignItems: 'center', justifyContent: 'center', width: '100%', marginTop: 24 },
   primaryBtnDisabled: { opacity: 0.7 },
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 18 },
 });

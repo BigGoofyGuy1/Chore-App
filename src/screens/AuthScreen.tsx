@@ -1,13 +1,15 @@
 import React, { useState } from "react";
-import { 
-  Alert, 
+import {
+  Alert,
   ActivityIndicator,
-  StyleSheet, 
-  Text, 
-  TextInput, 
-  TouchableOpacity, 
-  View 
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { auth } from "../firebase";
 import {
   createUserWithEmailAndPassword,
@@ -16,6 +18,7 @@ import {
   signInAnonymously,
   signInWithEmailAndPassword,
 } from "@react-native-firebase/auth";
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from "../theme";
 
 export function AuthScreen() {
   const [email, setEmail] = useState("");
@@ -84,87 +87,167 @@ export function AuthScreen() {
   };
 
   return (
-    <View style={styles.center}>
-      <Text style={[styles.title, { marginBottom: 20 }]}>
-        {isLogin ? "Welcome Back" : "Create Account"}
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.center}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={styles.brandMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Ionicons name="sparkles" size={34} color={colors.white} />
+      </View>
+      <Text style={styles.title}>{isLogin ? "Welcome back" : "Create account"}</Text>
+      <Text style={styles.subtitle}>
+        {isLogin ? "Sign in to see today's chores." : "Parents start here. Kids join with an invite code."}
       </Text>
-      <TextInput 
-        style={[styles.input, { width: '100%' }]} 
-        placeholder="Email" 
-        value={email} 
-        onChangeText={setEmail} 
-        autoCapitalize="none" 
-        keyboardType="email-address"
-        autoComplete="email"
-      />
-      <TextInput 
-        style={[styles.input, { width: '100%' }]} 
-        placeholder="Password" 
-        value={password} 
-        onChangeText={setPassword} 
-        secureTextEntry 
-        autoComplete={isLogin ? "password" : "new-password"}
-      />
-      <TouchableOpacity style={[styles.primaryBtn, submitting && styles.disabledBtn]} onPress={handleAuth} disabled={submitting}>
-        {submitting ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.primaryBtnText}>{isLogin ? "Sign In" : "Sign Up"}</Text>
-        )}
-      </TouchableOpacity>
-      {isLogin ? (
-        <TouchableOpacity onPress={handlePasswordReset} style={styles.secondaryAction} disabled={resettingPassword}>
-          <Text style={styles.linkText}>
-            {resettingPassword ? "Sending reset link..." : "Forgot password?"}
-          </Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Email</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="you@example.com"
+          placeholderTextColor={placeholderColor}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          accessibilityLabel="Email"
+        />
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Password"
+          placeholderTextColor={placeholderColor}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoComplete={isLogin ? "password" : "new-password"}
+          accessibilityLabel="Password"
+        />
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={[styles.primaryBtn, submitting && styles.disabledBtn]}
+          onPress={handleAuth}
+          disabled={submitting}
+        >
+          {submitting ? (
+            <ActivityIndicator color={colors.white} />
+          ) : (
+            <Text style={styles.primaryBtnText}>{isLogin ? "Sign In" : "Sign Up"}</Text>
+          )}
         </TouchableOpacity>
-      ) : (
-        <Text style={styles.helperText}>
-          New accounts need email verification before they can join or create a family.
-        </Text>
-      )}
-      <TouchableOpacity onPress={() => setIsLogin(!isLogin)} style={{ marginTop: 20 }}>
-        <Text style={styles.linkText}>
-          {isLogin ? "Need an account? Sign Up" : "Have an account? Sign In"}
+        {isLogin ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={handlePasswordReset}
+            style={styles.secondaryAction}
+            disabled={resettingPassword}
+          >
+            <Text style={styles.linkText}>
+              {resettingPassword ? "Sending reset link..." : "Forgot password?"}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.helperText}>
+            New accounts need email verification before they can join or create a family.
+          </Text>
+        )}
+      </View>
+
+      <TouchableOpacity accessibilityRole="button" onPress={() => setIsLogin(!isLogin)} style={styles.switchAction}>
+        <Text style={styles.switchText}>
+          {isLogin ? "Need an account? " : "Have an account? "}
+          <Text style={styles.linkText}>{isLogin ? "Sign Up" : "Sign In"}</Text>
         </Text>
       </TouchableOpacity>
+
       <View style={styles.dividerRow}>
         <View style={styles.divider} />
         <Text style={styles.dividerText}>or</Text>
         <View style={styles.divider} />
       </View>
+
       <TouchableOpacity
+        accessibilityRole="button"
         style={[styles.childBtn, joiningAsChild && styles.disabledBtn]}
         onPress={handleJoinAsChild}
         disabled={joiningAsChild || submitting}
       >
-        {joiningAsChild ? (
-          <ActivityIndicator color="#1D4ED8" />
-        ) : (
-          <Text style={styles.childBtnText}>Join as a Child</Text>
-        )}
+        <View style={styles.childIcon}>
+          <Ionicons name="happy" size={26} color={colors.white} />
+        </View>
+        <View style={styles.childCopy}>
+          {joiningAsChild ? (
+            <ActivityIndicator color={colors.bounty} style={styles.childSpinner} />
+          ) : (
+            <Text style={styles.childBtnText}>Join as a Child</Text>
+          )}
+          <Text style={styles.childHelperText}>
+            Children only need a one-time invite code from a parent—no email account required.
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={22} color={colors.bountyInk} />
       </TouchableOpacity>
-      <Text style={styles.childHelperText}>
-        Children only need a one-time invite code from a parent—no email account required.
-      </Text>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  title: { fontSize: 24, fontWeight: '700', color: '#0F172A' },
-  input: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0', color: '#0F172A' },
-  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 14, alignItems: 'center', width: '100%' },
+  screen: { flex: 1, backgroundColor: colors.ground },
+  center: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22, paddingVertical: 40 },
+  brandMark: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    transform: [{ rotate: '-6deg' }],
+  },
+  title: { ...text.screenTitle, fontSize: 32, lineHeight: 38, textAlign: 'center' },
+  subtitle: { ...text.body, color: colors.inkMuted, textAlign: 'center', marginTop: 4, marginBottom: 20 },
+  card: { width: '100%', maxWidth: 440, backgroundColor: colors.surface, borderRadius: radii.xl, padding: 20, ...cardShadow },
+  label: text.label,
+  input: { ...field, marginBottom: 14 },
+  primaryBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
   disabledBtn: { opacity: 0.7 },
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
-  helperText: { marginTop: 16, fontSize: 14, lineHeight: 20, color: '#64748B', textAlign: 'center' },
-  secondaryAction: { marginTop: 16 },
-  linkText: { color: '#2563EB', fontWeight: '600' },
-  dividerRow: { width: '100%', flexDirection: 'row', alignItems: 'center', marginVertical: 22 },
-  divider: { flex: 1, height: 1, backgroundColor: '#CBD5E1' },
-  dividerText: { marginHorizontal: 12, color: '#94A3B8', fontWeight: '600' },
-  childBtn: { backgroundColor: '#EFF6FF', borderRadius: 12, borderWidth: 1, borderColor: '#BFDBFE', paddingVertical: 14, alignItems: 'center', width: '100%' },
-  childBtnText: { color: '#1D4ED8', fontWeight: '700', fontSize: 16 },
-  childHelperText: { marginTop: 10, color: '#64748B', fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 18 },
+  helperText: { ...text.meta, marginTop: 14, lineHeight: 19, textAlign: 'center' },
+  secondaryAction: { marginTop: 14, alignSelf: 'center', minHeight: 32, justifyContent: 'center' },
+  linkText: { color: colors.primaryDark, fontFamily: fonts.bodyHeavy, fontSize: 15 },
+  switchAction: { marginTop: 18, minHeight: 44, justifyContent: 'center' },
+  switchText: { ...text.body, color: colors.inkMuted },
+  dividerRow: { width: '100%', maxWidth: 440, flexDirection: 'row', alignItems: 'center', marginVertical: 14 },
+  divider: { flex: 1, height: 2, borderRadius: 1, backgroundColor: colors.line },
+  dividerText: { marginHorizontal: 12, fontFamily: fonts.bodyHeavy, color: colors.inkMuted },
+  childBtn: {
+    width: '100%',
+    maxWidth: 440,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.bountySoft,
+    borderRadius: radii.lg,
+    padding: 14,
+  },
+  childIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: colors.bounty,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  childCopy: { flex: 1, marginRight: 8 },
+  childSpinner: { alignSelf: 'flex-start' },
+  childBtnText: { fontFamily: fonts.display, fontSize: 19, color: colors.bountyInk },
+  childHelperText: { fontFamily: fonts.bodyBold, color: colors.bountyMuted, fontSize: 13, lineHeight: 18, marginTop: 2 },
 });

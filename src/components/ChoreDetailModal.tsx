@@ -14,6 +14,7 @@ import {
   TouchableOpacity, 
   View 
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db } from '../firebase';
 import { doc, updateDoc, deleteDoc } from "@react-native-firebase/firestore";
 import { Chore, Profile } from '../types';
@@ -52,6 +53,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
   uploading,
   deciding = false,
 }) => {
+  const insets = useSafeAreaInsets();
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editPoints, setEditPoints] = useState("0");
@@ -140,7 +142,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
         style={styles.modalOverlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.modalContent}>
+        <View style={[styles.modalContent, { paddingBottom: 20 + insets.bottom }]}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{isEditing ? "Edit Chore" : "Details"}</Text>
             <TouchableOpacity onPress={() => { if (!uploading) { onClose(); setIsEditing(false); } }}>
@@ -343,7 +345,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Close full-screen proof photo"
-              style={styles.proofCloseButton}
+              style={[styles.proofCloseButton, { top: insets.top + 12 }]}
               onPress={() => setPreviewPhotoUrl(null)}
             >
               <Text style={styles.proofCloseText}>Close</Text>

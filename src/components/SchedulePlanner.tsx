@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   addDoc,
@@ -100,6 +101,7 @@ const EventCard: React.FC<EventCardProps> = ({ occurrence, familyMembers, canEdi
 };
 
 export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, familyMembers, events }) => {
+  const insets = useSafeAreaInsets();
   const [view, setView] = useState<CalendarView>('week');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [editorVisible, setEditorVisible] = useState(false);
@@ -335,7 +337,7 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
       <Modal animationType="slide" transparent visible={editorVisible} onRequestClose={() => setEditorVisible(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[styles.modalContent, { paddingBottom: 42 + insets.bottom }]} keyboardShouldPersistTaps="handled">
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>{editingEvent ? 'Edit event' : 'New event'}</Text>
                 <TouchableOpacity accessibilityLabel="Close event editor" accessibilityRole="button" onPress={() => setEditorVisible(false)}><Ionicons name="close" size={26} color={colors.inkMuted} /></TouchableOpacity>

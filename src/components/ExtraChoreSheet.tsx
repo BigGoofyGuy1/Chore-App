@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { cardShadow, colors, field, fonts, radii, text } from '../theme';
@@ -47,6 +48,7 @@ export const ExtraChoreSheet: React.FC<ExtraChoreSheetProps> = ({
   submitting,
   initialOptions,
 }) => {
+  const insets = useSafeAreaInsets();
   const [data, setData] = useState<ExtraChoreOptionsResult | null>(initialOptions || null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -197,7 +199,7 @@ export const ExtraChoreSheet: React.FC<ExtraChoreSheetProps> = ({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={() => { if (!submitting) onClose(); }}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: 24 + insets.bottom }]}>
           <View style={styles.header}>
             <View style={styles.headerCopy}>
               <Text style={styles.eyebrow}>EXTRA CHORE</Text>

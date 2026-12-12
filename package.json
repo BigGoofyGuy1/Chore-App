@@ -72,6 +72,9 @@
     "testMatch": [
       "**/tests/**/*.test.ts",
       "**/tests/**/*.test.tsx"
+    ],
+    "setupFiles": [
+      "<rootDir>/tests/setup.ts"
     ]
   }
 }

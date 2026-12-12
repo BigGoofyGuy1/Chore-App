@@ -524,16 +524,18 @@ function AppContent() {
   }
   
   if (!user) {
-    return <AuthScreen />;
+    return <SafeAreaView style={styles.root}><AuthScreen /></SafeAreaView>;
   }
 
   if (!user.isAnonymous && !user.emailVerified) {
     return (
-      <EmailVerificationScreen
-        user={user}
-        onRefresh={handleVerificationRefresh}
-        onSignOut={handleSignOut}
-      />
+      <SafeAreaView style={styles.root}>
+        <EmailVerificationScreen
+          user={user}
+          onRefresh={handleVerificationRefresh}
+          onSignOut={handleSignOut}
+        />
+      </SafeAreaView>
     );
   }
 
@@ -567,7 +569,11 @@ function AppContent() {
   }
 
   if (!profile) {
-    return <ProfileSetup user={user} onSave={handleSaveProfile} initialInviteCode={pendingInviteCode} />;
+    return (
+      <SafeAreaView style={styles.root}>
+        <ProfileSetup user={user} onSave={handleSaveProfile} initialInviteCode={pendingInviteCode} />
+      </SafeAreaView>
+    );
   }
 
   const renderContent = () => {

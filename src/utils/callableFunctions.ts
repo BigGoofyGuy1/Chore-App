@@ -214,23 +214,10 @@ export type SubmitExtraChoreResult = {
   needsPoints: boolean;
 };
 
-const deviceTimeZone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 export function getExtraChoreOptions() {
-  return callPublicCallable<ExtraChoreOptionsResult>("getExtraChoreOptionsApi", {
-    timeZone: deviceTimeZone(),
-  });
+  return callPublicCallable<ExtraChoreOptionsResult>("getExtraChoreOptionsApi");
 }
 
 export function submitExtraChore(params: SubmitExtraChoreParams) {
-  return callPublicCallable<SubmitExtraChoreResult>("submitExtraChoreApi", {
-    ...params,
-    timeZone: deviceTimeZone(),
-  });
+  return callPublicCallable<SubmitExtraChoreResult>("submitExtraChoreApi", { ...params });
 }

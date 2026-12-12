@@ -77,6 +77,9 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
     chore.status !== 'submitted' &&
     chore.status !== 'approved';
   const canActOnChore = isAssignee || isBountyAvailable;
+  // A typed-in extra starts at 0 points; the parent picks points on the Review
+  // card (or with Edit Details) before it can be approved.
+  const needsPoints = chore.isExtra === true && chore.extraSource === 'custom' && !(Number(chore.points) > 0);
 
   const handleUpdate = async () => {
     try {
@@ -264,6 +267,10 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                           </View>
                         </View>
                       ) : (
+                        <View>
+                        {needsPoints ? (
+                          <Text style={styles.galleryHint}>Set points on the Review card or with Edit Details, then approve.</Text>
+                        ) : null}
                         <View style={styles.row}>
                           <TouchableOpacity
                             accessibilityRole="button"
@@ -281,12 +288,15 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                           </TouchableOpacity>
                           <TouchableOpacity
                             accessibilityRole="button"
-                            style={[styles.approveBtn, styles.flexButton, deciding && styles.disabledBtn]}
-                            disabled={deciding}
+                            style={[styles.approveBtn, styles.flexButton, (deciding || needsPoints) && styles.disabledBtn]}
+                            disabled={deciding || needsPoints}
                             onPress={() => onApprove(chore)}
                           >
-                            <Text style={styles.primaryBtnText}>{chore.isExtra ? `Approve +${chore.points}` : 'Approve & Pay'}</Text>
+                            <Text style={styles.primaryBtnText}>
+                              {needsPoints ? 'Pick points first' : chore.isExtra ? `Approve +${chore.points}` : 'Approve & Pay'}
+                            </Text>
                           </TouchableOpacity>
+                        </View>
                         </View>
                       )}
                     </View>

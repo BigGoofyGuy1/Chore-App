@@ -1535,6 +1535,17 @@ async function loadExtraChoreSettings(familyCode) {
   return normalizeExtraChoreSettings(familySnap.exists ? familySnap.data()?.extraChores : null);
 }
 
+// The daily limit's "day" must not come from the kid's phone, or switching
+// time zones would reset it. Use the time zone a parent's schedules were saved
+// with (set from the parent's phone), else the app default.
+function familyTimeZoneFromTemplates(templateDocs) {
+  for (const docSnap of templateDocs) {
+    const zone = resolveTimeZone(docSnap.data()?.schedule?.timezone, null);
+    if (zone) return zone;
+  }
+  return DEFAULT_TIMEZONE;
+}
+
 function extrasTodayQuery(familyCode, uid, dayKey) {
   return db
     .collection("chores")
@@ -1550,13 +1561,9 @@ const getExtraChoreOptionsHandler = async (data, context) => {
   const member = await requireChildMember(context.auth.uid);
   const settings = await loadExtraChoreSettings(member.familyCode);
   const allowed = !settings.disabledUids.includes(context.auth.uid);
-  const timeZone = resolveTimeZone(data?.timeZone, DEFAULT_TIMEZONE);
-  const dayKey = templateDateKey(new Date(), timeZone);
-
-  const [templatesSnap, todaySnap] = await Promise.all([
-    db.collection("choreTemplates").where("familyCode", "==", member.familyCode).get(),
-    extrasTodayQuery(member.familyCode, context.auth.uid, dayKey).get(),
-  ]);
+  const templatesSnap = await db.collection("choreTemplates").where("familyCode", "==", member.familyCode).get();
+  const dayKey = templateDateKey(new Date(), familyTimeZoneFromTemplates(templatesSnap.docs));
+  const todaySnap = await extrasTodayQuery(member.familyCode, context.auth.uid, dayKey).get();
 
   return {
     allowed,
@@ -1601,8 +1608,12 @@ const submitExtraChoreHandler = async (data, context) => {
     templateId = templateSnap.id;
   }
 
-  const timeZone = resolveTimeZone(data?.timeZone, DEFAULT_TIMEZONE);
-  const dayKey = templateDateKey(new Date(), timeZone);
+  const familyTemplatesSnap = await db
+    .collection("choreTemplates")
+    .where("familyCode", "==", member.familyCode)
+    .limit(50)
+    .get();
+  const dayKey = templateDateKey(new Date(), familyTimeZoneFromTemplates(familyTemplatesSnap.docs));
   const choreRef = db.collection("chores").doc();
 
   // The count and the write share a transaction so two quick taps can't both

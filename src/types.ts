@@ -141,7 +141,10 @@ export type ChoreTemplate = {
   steps?: string[];
   schedule: ChoreSchedule;
   nextDueAt?: unknown;
+  /** True while a repeating schedule is making chores. */
   active: boolean;
+  /** True when a parent paused a repeating schedule (active is false then). */
+  paused?: boolean;
   createdAt?: any;
   updatedAt?: any;
   createdByUid?: string;

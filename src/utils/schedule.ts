@@ -74,12 +74,64 @@ export const nextScheduledDate = (
   return null;
 };
 
+const ALL_DAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
+
 export const formatSchedule = (schedule: ChoreSchedule) => {
-  const weekdayNames = WEEKDAY_LABELS
-    .filter((weekday) => schedule.weekdays.includes(weekday.value))
-    .map((weekday) => weekday.label.slice(0, 3))
-    .join(', ');
+  const days = schedule.weekdays;
+  const sorted = [...days].sort().join(',');
+  const weekdayNames = sorted === ALL_DAYS.join(',')
+    ? 'Every day'
+    : sorted === '1,2,3,4,5'
+      ? 'Mon–Fri'
+      : sorted === '0,6'
+        ? 'Sat & Sun'
+        : WEEKDAY_LABELS
+          .filter((weekday) => days.includes(weekday.value))
+          .map((weekday) => weekday.label.slice(0, 3))
+          .join(', ');
   const time = new Date();
   time.setHours(schedule.hour, schedule.minute, 0, 0);
   return `${weekdayNames || 'No days'} at ${time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+};
+
+export const WEEKDAY_PRESETS: Array<{ key: string; label: string; weekdays: Weekday[] }> = [
+  { key: 'everyday', label: 'Every day', weekdays: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'weekdays', label: 'Mon–Fri', weekdays: [1, 2, 3, 4, 5] },
+  { key: 'weekends', label: 'Weekends', weekdays: [0, 6] },
+];
+
+export const sameWeekdays = (a: Weekday[], b: Weekday[]) =>
+  a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
+
+/** Plain-English summary of the chosen days, e.g. "every day", "Mon, Wed, Fri". */
+export const describeWeekdays = (weekdays: Weekday[]) => {
+  if (!weekdays.length) return 'no days yet';
+  const preset = WEEKDAY_PRESETS.find((option) => sameWeekdays(option.weekdays, weekdays));
+  if (preset?.key === 'everyday') return 'every day';
+  if (preset?.key === 'weekdays') return 'every weekday (Mon–Fri)';
+  if (preset?.key === 'weekends') return 'every Saturday and Sunday';
+  return WEEKDAY_LABELS
+    .filter((weekday) => weekdays.includes(weekday.value))
+    .map((weekday) => weekday.label.slice(0, 3))
+    .join(', ');
+};
+
+/** A template is a repeating schedule when it is running or paused (not a one-time template). */
+export const isRepeatingSchedule = (template: { active?: boolean; paused?: boolean }) =>
+  template.active === true || template.paused === true;
+
+/**
+ * The next time a schedule should make a chore, skipping days that already have
+ * a chore from this schedule the kid finished or turned in (so it is never overwritten).
+ */
+export const nextOpenScheduledDate = (
+  schedule: ChoreSchedule,
+  from: Date,
+  takenDateKeys: Set<string>
+) => {
+  let candidate = nextScheduledDate(schedule, from);
+  for (let guard = 0; candidate && guard < 30 && takenDateKeys.has(dateKey(candidate)); guard += 1) {
+    candidate = nextScheduledDate(schedule, candidate, false);
+  }
+  return candidate;
 };

@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -23,7 +22,25 @@ import { db, timestampFromDate } from '../firebase';
 import { ChoreSchedule, ChoreTemplate, Profile, Weekday } from '../types';
 import { notifyChoreAssigned } from '../utils/callableFunctions';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
-import { dateKey, formatSchedule, nextScheduledDate, WEEKDAY_LABELS } from '../utils/schedule';
+import {
+  dateKey,
+  describeWeekdays,
+  formatSchedule,
+  isRepeatingSchedule,
+  nextScheduledDate,
+  sameWeekdays,
+  WEEKDAY_LABELS,
+  WEEKDAY_PRESETS,
+} from '../utils/schedule';
+import {
+  deleteSchedule,
+  pauseSchedule,
+  resumeSchedule,
+  ScheduleDetails,
+  startSchedule,
+  updateSchedule,
+} from '../utils/choreScheduleActions';
+import { confirmAction, showNotice } from '../utils/notice';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 
@@ -33,10 +50,27 @@ interface AssignScreenProps {
   templates: ChoreTemplate[];
 }
 
-type ScheduleMode = 'once' | 'weekdays';
+type ScheduleMode = 'once' | 'repeat';
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error && error.message ? error.message : 'Unknown error occurred.';
+
+const formatNextDue = (value: Date) =>
+  value.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) +
+  ' at ' +
+  value.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+const notifyQuietly = async (choreId: string) => {
+  try {
+    const delivery = await notifyChoreAssigned(choreId);
+    return delivery.failed > 0
+      ? `${delivery.failed} device${delivery.failed === 1 ? '' : 's'} rejected the push.`
+      : null;
+  } catch (notificationError) {
+    console.warn('Assignment notification failed:', notificationError);
+    return getErrorMessage(notificationError);
+  }
+};
 
 export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembers, templates }) => {
   const defaultTime = useMemo(() => {
@@ -57,6 +91,11 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<ChoreTemplate | null>(null);
+  const [busyTemplateId, setBusyTemplateId] = useState<string | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const formY = useRef(0);
 
   const children = useMemo(
     () => familyMembers.filter((member) => member.role === 'child' && member.displayName?.trim()),
@@ -66,17 +105,26 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     () => familyMembers.filter((member) => member.role === 'parent' && member.displayName?.trim()),
     [familyMembers]
   );
-  const activeTemplates = useMemo(() => templates.filter((template) => template.title?.trim()), [templates]);
+  const namedTemplates = useMemo(() => templates.filter((template) => template.title?.trim()), [templates]);
+  const schedules = useMemo(() => namedTemplates.filter(isRepeatingSchedule), [namedTemplates]);
+  const oneTimeTemplates = useMemo(
+    () => namedTemplates.filter((template) => !isRepeatingSchedule(template)),
+    [namedTemplates]
+  );
+  const selectedTemplate = useMemo(
+    () => templates.find((template) => template.id === selectedTemplateId) || null,
+    [templates, selectedTemplateId]
+  );
 
   const buildSchedule = (): ChoreSchedule => ({
-    weekdays: scheduleMode === 'weekdays' ? weekdays : [date.getDay() as Weekday],
+    weekdays: scheduleMode === 'repeat' ? weekdays : [date.getDay() as Weekday],
     hour: time.getHours(),
     minute: time.getMinutes(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago',
   });
 
   const resolveDueAt = () => {
-    if (scheduleMode === 'weekdays') {
+    if (scheduleMode === 'repeat') {
       return nextScheduledDate(buildSchedule(), new Date());
     }
     const dueAt = new Date(date.getTime());
@@ -104,7 +152,81 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     setScheduleMode('once');
     setSaveAsTemplate(false);
     setSelectedTemplateId(template.id);
+    setEditingTemplate(null);
   };
+
+  const scrollToForm = () => {
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(formY.current - 12, 0), animated: true }));
+  };
+
+  const startEdit = (template: ChoreTemplate) => {
+    setTitle(template.title);
+    setDesc(template.description || '');
+    setPts(String(template.points || 0));
+    setSelectedUid(template.isBounty ? 'BOUNTY' : template.assignedToUid || '');
+    setWeekdays([...template.schedule.weekdays].sort((a, b) => a - b));
+    const templateTime = new Date();
+    templateTime.setHours(template.schedule.hour, template.schedule.minute, 0, 0);
+    setTime(templateTime);
+    setScheduleMode('repeat');
+    setSaveAsTemplate(false);
+    setSelectedTemplateId(null);
+    setEditingTemplate(template);
+    setScheduleNotice(null);
+    scrollToForm();
+  };
+
+  const runScheduleAction = async (template: ChoreTemplate, action: () => Promise<string>) => {
+    setBusyTemplateId(template.id);
+    setScheduleNotice(null);
+    try {
+      setScheduleNotice(await action());
+      triggerHapticSuccess();
+    } catch (error: unknown) {
+      console.error('Schedule action failed:', error);
+      showNotice('Something went wrong', getErrorMessage(error));
+    } finally {
+      setBusyTemplateId(null);
+    }
+  };
+
+  const removedText = (count: number) =>
+    count ? ` ${count} upcoming chore${count === 1 ? ' was' : 's were'} removed.` : '';
+
+  const pause = (template: ChoreTemplate) =>
+    runScheduleAction(template, async () => {
+      const removed = await pauseSchedule(template, profile);
+      return `Paused ${template.title}. No new chores until you resume it.${removedText(removed)}`;
+    });
+
+  const resume = (template: ChoreTemplate) =>
+    runScheduleAction(template, async () => {
+      const result = await resumeSchedule(template, profile);
+      if (result.choreId && result.isNewChore) await notifyQuietly(result.choreId);
+      return result.firstDueAt
+        ? `Resumed ${template.title}. Next one is ${formatNextDue(result.firstDueAt)}.`
+        : `Resumed ${template.title}.`;
+    });
+
+  const remove = (template: ChoreTemplate) => {
+    const repeating = isRepeatingSchedule(template);
+    confirmAction(
+      repeating ? 'Delete this schedule?' : 'Delete this template?',
+      repeating
+        ? `${template.title} will stop repeating and any upcoming chores from it are removed. Finished chores and points stay.`
+        : `${template.title} will be removed from your saved templates. Chores already assigned stay.`,
+      'Delete',
+      () => {
+        if (editingTemplate?.id === template.id || selectedTemplateId === template.id) resetForm();
+        runScheduleAction(template, async () => {
+          const removed = await deleteSchedule(template);
+          return `Deleted ${template.title}.${removedText(removed)}`;
+        });
+      }
+    );
+  };
+
+  const applyPreset = (presetWeekdays: Weekday[]) => setWeekdays([...presetWeekdays]);
 
   const resetForm = () => {
     setTitle('');
@@ -115,43 +237,77 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     setScheduleMode('once');
     setSaveAsTemplate(false);
     setSelectedTemplateId(null);
+    setEditingTemplate(null);
   };
 
   const save = async () => {
     if (!title.trim() || !selectedUid) {
-      Alert.alert('Missing Information', 'Provide a title and select a person.');
+      showNotice('Missing Information', 'Provide a title and select a person.');
       return;
     }
-    if (scheduleMode === 'weekdays' && !weekdays.length) {
-      Alert.alert('Choose Days', 'Select at least one weekday for this routine.');
+    if (scheduleMode === 'repeat' && !weekdays.length) {
+      showNotice('Choose Days', 'Pick at least one day for this chore to repeat on.');
       return;
     }
 
     const points = Number(pts);
     if (!Number.isInteger(points) || points < 0) {
-      Alert.alert('Invalid Points', 'Points must be a whole number of zero or more.');
+      showNotice('Invalid Points', 'Points must be a whole number of zero or more.');
       return;
     }
 
     const isBounty = selectedUid === 'BOUNTY';
     const target = isBounty ? null : familyMembers.find((member) => member.uid === selectedUid);
     if (!isBounty && !target) {
-      Alert.alert('Person Not Found', 'Select a current member of your family.');
+      showNotice('Person Not Found', 'Select a current member of your family.');
       return;
     }
 
     const dueAt = resolveDueAt();
     if (!dueAt) {
-      Alert.alert('Schedule Error', 'Unable to find the next selected weekday.');
+      showNotice('Schedule Error', 'Unable to find the next selected weekday.');
       return;
     }
 
     setSaving(true);
     try {
       const schedule = buildSchedule();
-      const shouldCreateTemplate = !selectedTemplateId && (saveAsTemplate || scheduleMode === 'weekdays');
+      const details: ScheduleDetails = {
+        title: title.trim(),
+        description: desc.trim(),
+        points,
+        assignedTo: isBounty ? 'Anyone' : target!.displayName.trim(),
+        assignedToUid: isBounty ? null : target!.uid,
+        isBounty,
+        schedule,
+      };
+
+      // Editing a schedule, or turning a saved one-time template into a repeating one.
+      const existingTemplate = editingTemplate
+        || (scheduleMode === 'repeat' && selectedTemplate && !isRepeatingSchedule(selectedTemplate) ? selectedTemplate : null);
+      if (existingTemplate) {
+        const editing = Boolean(editingTemplate);
+        const result = editing
+          ? await updateSchedule(existingTemplate, details, profile)
+          : await startSchedule(existingTemplate, details, profile);
+        const warning = result.choreId && result.isNewChore ? await notifyQuietly(result.choreId) : null;
+        triggerHapticSuccess();
+        const name = details.title;
+        const message = !result.firstDueAt
+          ? `${name} repeats: ${formatSchedule(schedule)}. It stays paused until you resume it.`
+          : `${name} repeats: ${formatSchedule(schedule)}. Next one is ${formatNextDue(result.firstDueAt)}.`;
+        resetForm();
+        setScheduleNotice(editing ? `Saved changes to ${name}.` : null);
+        showNotice(
+          editing ? 'Schedule Updated' : 'Routine Scheduled',
+          warning ? `${message}\n\nNotification not sent: ${warning}` : message
+        );
+        return;
+      }
+
+      const shouldCreateTemplate = scheduleMode === 'repeat' || (!selectedTemplateId && saveAsTemplate);
       const templateRef = shouldCreateTemplate ? doc(collection(db, 'choreTemplates')) : null;
-      const templateId = selectedTemplateId || templateRef?.id || null;
+      const templateId = templateRef?.id || selectedTemplateId || null;
       const followingDueAt = nextScheduledDate(schedule, dueAt, false);
 
       const templateData = templateRef
@@ -167,7 +323,8 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           steps: [],
           schedule,
           nextDueAt: followingDueAt ? timestampFromDate(followingDueAt) : timestampFromDate(dueAt),
-          active: scheduleMode === 'weekdays',
+          active: scheduleMode === 'repeat',
+          paused: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           createdByUid: profile.uid,
@@ -197,7 +354,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
 
       let createdChoreId = '';
       if (templateRef && templateData && templateId) {
-        const choreRef = scheduleMode === 'weekdays'
+        const choreRef = scheduleMode === 'repeat'
           ? doc(collection(db, 'chores'), `${templateId}_${dateKey(dueAt)}`)
           : doc(collection(db, 'chores'));
         const batch = writeBatch(db);
@@ -210,33 +367,24 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         createdChoreId = choreRef.id;
       }
 
-      let notificationWarning: string | null = null;
-      try {
-        const delivery = await notifyChoreAssigned(createdChoreId);
-        if (delivery.failed > 0) {
-          notificationWarning = `${delivery.failed} device${delivery.failed === 1 ? '' : 's'} rejected the push.`;
-        }
-      } catch (notificationError) {
-        notificationWarning = getErrorMessage(notificationError);
-        console.warn('Assignment notification failed:', notificationError);
-      }
+      const notificationWarning = await notifyQuietly(createdChoreId);
 
       triggerHapticSuccess();
       const successTitle = title.trim();
       const successMode = scheduleMode;
-      const successMessage = successMode === 'weekdays'
-        ? `${successTitle} will repeat on ${formatSchedule(schedule)}.`
+      const successMessage = successMode === 'repeat'
+        ? `${successTitle} repeats: ${formatSchedule(schedule)}.`
         : `${successTitle} was assigned successfully.`;
       resetForm();
-      Alert.alert(
-        successMode === 'weekdays' ? 'Routine Scheduled' : 'Chore Assigned',
+      showNotice(
+        successMode === 'repeat' ? 'Routine Scheduled' : 'Chore Assigned',
         notificationWarning
           ? `${successMessage}\n\nNotification not sent: ${notificationWarning}`
           : successMessage
       );
     } catch (error: unknown) {
       console.error('Save Chore Error:', error);
-      Alert.alert('Assignment Failed', getErrorMessage(error));
+      showNotice(editingTemplate ? 'Save Failed' : 'Assignment Failed', getErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -259,42 +407,142 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.eyebrow}>ASSIGN</Text>
       <Text style={styles.title}>Assign & schedule</Text>
 
-      {activeTemplates.length ? (
+      {schedules.length || scheduleNotice ? (
         <View style={styles.formCard}>
-          <Text style={styles.sectionTitle}>Reusable templates</Text>
-          <Text style={styles.helperText}>Tap a template to fill the form, then choose a date and assign it again.</Text>
-          {activeTemplates.map((template) => {
-            const active = selectedTemplateId === template.id;
-            return (
-              <TouchableOpacity
-                key={template.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={[styles.templateRow, active && styles.templateRowActive]}
-                onPress={() => applyTemplate(template)}
-              >
-                <View style={[styles.templateIcon, template.isBounty && styles.templateIconBounty]}>
-                  <Ionicons name={template.active ? 'repeat' : 'copy-outline'} size={18} color={template.isBounty ? colors.bountyInk : colors.primaryDark} />
-                </View>
-                <View style={styles.templateCopy}>
-                  <Text style={styles.templateTitle}>{template.title}</Text>
-                  <Text style={styles.templateMeta}>
-                    {template.active ? formatSchedule(template.schedule) : 'Reusable one-time template'} · {template.points} pts
-                  </Text>
-                </View>
-                <Text style={styles.templateUse}>Use</Text>
+          <Text style={styles.sectionTitle}>Repeating schedules</Text>
+          <Text style={styles.helperText}>Pause a schedule to stop new chores for a while, or edit its days and details.</Text>
+          {scheduleNotice ? (
+            <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
+              <Ionicons name="checkmark-circle" size={18} color={colors.done} />
+              <Text style={styles.noticeText}>{scheduleNotice}</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setScheduleNotice(null)} style={styles.noticeClose}>
+                <Ionicons name="close" size={18} color={colors.inkMuted} />
               </TouchableOpacity>
+            </View>
+          ) : null}
+          {schedules.map((template) => {
+            const paused = !template.active;
+            const busy = busyTemplateId === template.id;
+            const editing = editingTemplate?.id === template.id;
+            return (
+              <View key={template.id} style={[styles.scheduleRow, editing && styles.scheduleRowEditing]}>
+                <View style={styles.scheduleHeader}>
+                  <View style={[styles.templateIcon, template.isBounty && styles.templateIconBounty, paused && styles.templateIconPaused]}>
+                    <Ionicons
+                      name={paused ? 'pause' : 'repeat'}
+                      size={18}
+                      color={paused ? colors.inkMuted : template.isBounty ? colors.bountyInk : colors.primaryDark}
+                    />
+                  </View>
+                  <View style={styles.templateCopy}>
+                    <View style={styles.scheduleTitleRow}>
+                      <Text style={[styles.templateTitle, paused && styles.templateTitlePaused]} numberOfLines={1}>{template.title}</Text>
+                      {paused ? <Text style={styles.pausedPill}>Paused</Text> : null}
+                    </View>
+                    <Text style={styles.templateMeta}>{formatSchedule(template.schedule)}</Text>
+                    <Text style={styles.templateMeta}>
+                      {template.isBounty ? 'Bounty · anyone' : template.assignedTo} · {template.points} pts
+                    </Text>
+                  </View>
+                  {busy ? <ActivityIndicator color={colors.primary} /> : null}
+                </View>
+                <View style={styles.scheduleActions}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${template.title}`}
+                    disabled={busy}
+                    style={styles.actionChip}
+                    onPress={() => startEdit(template)}
+                  >
+                    <Ionicons name="create-outline" size={16} color={colors.primaryDark} />
+                    <Text style={styles.actionChipText}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${paused ? 'Resume' : 'Pause'} ${template.title}`}
+                    disabled={busy}
+                    style={styles.actionChip}
+                    onPress={() => (paused ? resume(template) : pause(template))}
+                  >
+                    <Ionicons name={paused ? 'play' : 'pause'} size={16} color={colors.primaryDark} />
+                    <Text style={styles.actionChipText}>{paused ? 'Resume' : 'Pause'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${template.title}`}
+                    disabled={busy}
+                    style={[styles.actionChip, styles.actionChipDanger]}
+                    onPress={() => remove(template)}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={colors.redo} />
+                    <Text style={[styles.actionChipText, styles.actionChipDangerText]}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
             );
           })}
         </View>
       ) : null}
 
-      <View style={styles.formCard}>
-        {selectedTemplateId ? (
+      {oneTimeTemplates.length ? (
+        <View style={styles.formCard}>
+          <Text style={styles.sectionTitle}>Saved templates</Text>
+          <Text style={styles.helperText}>Tap a template to fill the form, then assign it once or set it to repeat.</Text>
+          {oneTimeTemplates.map((template) => {
+            const active = selectedTemplateId === template.id;
+            return (
+              <View key={template.id} style={[styles.templateRow, active && styles.templateRowActive]}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={styles.templateMain}
+                  onPress={() => applyTemplate(template)}
+                >
+                  <View style={[styles.templateIcon, template.isBounty && styles.templateIconBounty]}>
+                    <Ionicons name="copy-outline" size={18} color={template.isBounty ? colors.bountyInk : colors.primaryDark} />
+                  </View>
+                  <View style={styles.templateCopy}>
+                    <Text style={styles.templateTitle}>{template.title}</Text>
+                    <Text style={styles.templateMeta}>
+                      {template.isBounty ? 'Bounty' : template.assignedTo} · {template.points} pts
+                    </Text>
+                  </View>
+                  <Text style={styles.templateUse}>Use</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${template.title}`}
+                  disabled={busyTemplateId === template.id}
+                  style={styles.iconButton}
+                  onPress={() => remove(template)}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.inkFaint} />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={styles.formCard} onLayout={(event) => { formY.current = event.nativeEvent.layout.y; }}>
+        {editingTemplate ? (
+          <View style={styles.editingBanner}>
+            <Ionicons name="create" size={16} color={colors.primaryDark} />
+            <View style={styles.editingCopy}>
+              <Text style={styles.selectedTemplateText}>Editing schedule</Text>
+              <Text style={styles.editingMeta} numberOfLines={1}>
+                {editingTemplate.title}{editingTemplate.active ? '' : ' · paused, stays paused'}
+              </Text>
+            </View>
+            <TouchableOpacity accessibilityRole="button" onPress={resetForm} style={styles.clearTemplateButton}>
+              <Text style={styles.clearTemplateText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        ) : selectedTemplateId ? (
           <View style={styles.selectedTemplateBanner}>
             <Ionicons name="copy" size={16} color={colors.primaryDark} />
             <Text style={styles.selectedTemplateText}>Using a saved template</Text>
@@ -359,43 +607,75 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         </View>
 
         <Text style={[styles.inputLabel, styles.inputLabelSpaced]}>Schedule</Text>
-        <View style={styles.segmentedRow}>
-          {(['once', 'weekdays'] as const).map((mode) => (
-            <TouchableOpacity
-              key={mode}
-              accessibilityRole="button"
-              accessibilityState={{ selected: scheduleMode === mode }}
-              style={[styles.segmentButton, scheduleMode === mode && styles.segmentButtonActive]}
-              onPress={() => setScheduleMode(mode)}
-            >
-              <Ionicons
-                name={mode === 'once' ? 'calendar-clear' : 'repeat'}
-                size={16}
-                color={scheduleMode === mode ? colors.primaryDark : colors.inkMuted}
-              />
-              <Text style={[styles.segmentText, scheduleMode === mode && styles.segmentTextActive]}>
-                {mode === 'once' ? 'One time' : 'Weekdays'}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {scheduleMode === 'weekdays' ? (
-          <View style={styles.weekdayRow}>
-            {WEEKDAY_LABELS.map((weekday) => (
+        {editingTemplate ? null : (
+          <View style={styles.segmentedRow}>
+            {(['once', 'repeat'] as const).map((mode) => (
               <TouchableOpacity
-                key={weekday.value}
+                key={mode}
                 accessibilityRole="button"
-                accessibilityLabel={weekday.label}
-                accessibilityState={{ selected: weekdays.includes(weekday.value) }}
-                style={[styles.weekdayButton, weekdays.includes(weekday.value) && styles.weekdayButtonActive]}
-                onPress={() => toggleWeekday(weekday.value)}
+                accessibilityState={{ selected: scheduleMode === mode }}
+                style={[styles.segmentButton, scheduleMode === mode && styles.segmentButtonActive]}
+                onPress={() => setScheduleMode(mode)}
               >
-                <Text style={[styles.weekdayText, weekdays.includes(weekday.value) && styles.weekdayTextActive]}>
-                  {weekday.short}
+                <Ionicons
+                  name={mode === 'once' ? 'calendar-clear' : 'repeat'}
+                  size={16}
+                  color={scheduleMode === mode ? colors.primaryDark : colors.inkMuted}
+                />
+                <Text style={[styles.segmentText, scheduleMode === mode && styles.segmentTextActive]}>
+                  {mode === 'once' ? 'One time' : 'Repeats'}
                 </Text>
               </TouchableOpacity>
             ))}
+          </View>
+        )}
+
+        {scheduleMode === 'repeat' ? (
+          <View style={styles.repeatPanel}>
+            <Text style={styles.repeatPanelTitle}>Repeat on these days</Text>
+            <View style={styles.presetRow}>
+              {WEEKDAY_PRESETS.map((preset) => {
+                const selected = sameWeekdays(preset.weekdays, weekdays);
+                return (
+                  <TouchableOpacity
+                    key={preset.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={[styles.presetChip, selected && styles.presetChipActive]}
+                    onPress={() => applyPreset(preset.weekdays)}
+                  >
+                    <Text style={[styles.presetText, selected && styles.presetTextActive]}>{preset.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.weekdayRow}>
+              {WEEKDAY_LABELS.map((weekday) => {
+                const selected = weekdays.includes(weekday.value);
+                return (
+                  <TouchableOpacity
+                    key={weekday.value}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={weekday.label}
+                    accessibilityState={{ checked: selected }}
+                    style={[styles.weekdayButton, selected && styles.weekdayButtonActive]}
+                    onPress={() => toggleWeekday(weekday.value)}
+                  >
+                    <Text style={[styles.weekdayText, selected && styles.weekdayTextActive]}>
+                      {weekday.label.slice(0, 3)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.repeatSummary}>
+              <Ionicons name="repeat" size={16} color={weekdays.length ? colors.primaryDark : colors.redo} />
+              <Text style={[styles.repeatSummaryText, !weekdays.length && styles.repeatSummaryEmpty]}>
+                {weekdays.length
+                  ? `Repeats ${describeWeekdays(weekdays)} at ${time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                  : 'Pick at least one day'}
+              </Text>
+            </View>
           </View>
         ) : (
           <TouchableOpacity accessibilityRole="button" style={styles.inputButton} onPress={() => setShowDatePicker(true)}>
@@ -432,7 +712,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           />
         ) : null}
 
-        {scheduleMode === 'once' && !selectedTemplateId ? (
+        {scheduleMode === 'once' && !selectedTemplateId && !editingTemplate ? (
           <TouchableOpacity
             accessibilityRole="checkbox"
             accessibilityState={{ checked: saveAsTemplate }}
@@ -458,7 +738,9 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           {saving ? (
             <ActivityIndicator color={colors.white} />
           ) : (
-            <Text style={styles.primaryBtnText}>{scheduleMode === 'weekdays' ? 'Create Routine' : 'Assign Chore'}</Text>
+            <Text style={styles.primaryBtnText}>
+              {editingTemplate ? 'Save Changes' : scheduleMode === 'repeat' ? 'Create Routine' : 'Assign Chore'}
+            </Text>
           )}
         </TouchableOpacity>
       </View>
@@ -531,11 +813,21 @@ const styles = StyleSheet.create({
   segmentButtonActive: { backgroundColor: colors.surface },
   segmentText: { fontFamily: fonts.bodyHeavy, fontSize: 15, color: colors.inkMuted },
   segmentTextActive: { color: colors.primaryDark },
-  weekdayRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
-  weekdayButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.line },
+  repeatPanel: { marginTop: 12, padding: 14, borderRadius: radii.md, backgroundColor: colors.ground, borderWidth: 2, borderColor: colors.primarySoft },
+  repeatPanelTitle: { fontFamily: fonts.displayBold, fontSize: 16, color: colors.ink },
+  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  presetChip: { minHeight: 36, paddingHorizontal: 12, borderRadius: radii.pill, justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.line },
+  presetChipActive: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  presetText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.inkMuted },
+  presetTextActive: { color: colors.primaryDark },
+  weekdayRow: { flexDirection: 'row', gap: 5, marginTop: 12 },
+  weekdayButton: { flex: 1, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.line },
   weekdayButtonActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  weekdayText: { fontFamily: fonts.bodyHeavy, color: colors.inkMuted },
+  weekdayText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.inkMuted },
   weekdayTextActive: { color: colors.white },
+  repeatSummary: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
+  repeatSummaryText: { flex: 1, fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.primaryDark },
+  repeatSummaryEmpty: { color: colors.redo },
   checkboxRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18, minHeight: 44 },
   checkbox: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center' },
   checkboxActive: { backgroundColor: colors.primary, borderColor: colors.primary },
@@ -544,7 +836,27 @@ const styles = StyleSheet.create({
   primaryBtn: { marginTop: 24, backgroundColor: colors.primary, borderRadius: 16, minHeight: 54, alignItems: 'center', justifyContent: 'center' },
   disabledBtn: { backgroundColor: colors.inkFaint },
   primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 19 },
-  templateRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 8, marginHorizontal: -8, marginTop: 6, borderRadius: 14, minHeight: 56 },
+  templateRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 8, marginHorizontal: -8, marginTop: 6, borderRadius: 14, minHeight: 56 },
+  templateMain: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
+  templateIconPaused: { backgroundColor: colors.track },
+  templateTitlePaused: { color: colors.inkMuted },
+  scheduleRow: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },
+  scheduleRowEditing: { backgroundColor: colors.primarySoft, borderRadius: 14, borderTopWidth: 0, padding: 10, marginHorizontal: -10 },
+  scheduleHeader: { flexDirection: 'row', alignItems: 'center' },
+  scheduleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pausedPill: { fontFamily: fonts.bodyHeavy, fontSize: 11, color: colors.inkMuted, backgroundColor: colors.track, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  scheduleActions: { flexDirection: 'row', gap: 8, marginTop: 10, marginLeft: 50 },
+  actionChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.primarySoft },
+  actionChipText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.primaryDark },
+  actionChipDanger: { backgroundColor: colors.redoSoft },
+  actionChipDangerText: { color: colors.redo },
+  noticeBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingLeft: 12, borderRadius: 14, backgroundColor: colors.doneSoft },
+  noticeText: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 13, color: colors.ink, paddingVertical: 10 },
+  noticeClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  editingBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primarySoft, borderRadius: 14, paddingLeft: 12, marginBottom: 4 },
+  editingCopy: { flex: 1, paddingVertical: 8 },
+  editingMeta: { ...text.meta, fontSize: 12, marginTop: 1 },
   templateRowActive: { backgroundColor: colors.primarySoft },
   templateIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   templateIconBounty: { backgroundColor: colors.bountySoft },

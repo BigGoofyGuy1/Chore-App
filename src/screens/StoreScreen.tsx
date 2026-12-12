@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db } from '../firebase';
 import {
   addDoc,
@@ -86,6 +87,7 @@ const formatTimestamp = (ts?: any) => {
 };
 
 export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, familyMembers }) => {
+  const insets = useSafeAreaInsets();
   const [rTitle, setRTitle] = useState('');
   const [rPoints, setRPoints] = useState('20');
   const [adjMemberId, setAdjMemberId] = useState<string | null>(null);
@@ -693,7 +695,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         onRequestClose={() => setLogsModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: 20 + insets.bottom }]}>
             <View style={styles.modalHeader}>
               {selectedMember ? <Avatar uid={selectedMember.uid} name={selectedMember.displayName} size={36} /> : null}
               <Text style={styles.modalTitle}>

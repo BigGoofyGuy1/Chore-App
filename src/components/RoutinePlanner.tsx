@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   addDoc,
@@ -55,6 +56,7 @@ const weekdaySummary = (weekdays: Weekday[]) => {
 };
 
 export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyMembers, routines }) => {
+  const insets = useSafeAreaInsets();
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingRoutine, setEditingRoutine] = useState<Routine | null>(null);
   const [title, setTitle] = useState('');
@@ -211,7 +213,7 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
       <Modal animationType="slide" transparent visible={editorVisible} onRequestClose={() => setEditorVisible(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[styles.modalContent, { paddingBottom: 42 + insets.bottom }]} keyboardShouldPersistTaps="handled">
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>{editingRoutine ? 'Edit routine' : 'New routine'}</Text>
                 <TouchableOpacity accessibilityLabel="Close routine editor" accessibilityRole="button" onPress={() => setEditorVisible(false)}>

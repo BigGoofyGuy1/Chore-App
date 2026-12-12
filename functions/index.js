@@ -1433,9 +1433,33 @@ const notifyChoreAssignedHandler = async (data, context) => {
     );
   }
 
-  const childDocs = await getFamilyMemberDocs(parent.familyCode, "child");
-  const targetDocs = childDocsForChore(chore, childDocs);
-  const recipients = (await loadPushRecipients(targetDocs)).map((recipient) => ({
+  // A chore can be assigned to a parent too, so look the assignee up among
+  // everyone in the family. Nobody needs a push for a chore they gave themselves.
+  const [childDocs, parentDocs] = await Promise.all([
+    getFamilyMemberDocs(parent.familyCode, "child"),
+    getFamilyMemberDocs(parent.familyCode, "parent"),
+  ]);
+  const targetDocs = chore.isBounty === true && !chore.assignedToUid
+    ? childDocs
+    : childDocsForChore(chore, [...childDocs, ...parentDocs]);
+  const otherTargets = targetDocs.filter((memberDoc) => memberDoc.id !== context.auth.uid);
+  if (!otherTargets.length) {
+    return { attempted: 0, accepted: 0, failed: 0, skipped: "self-or-none" };
+  }
+
+  const loaded = await loadPushRecipients(otherTargets);
+  if (!loaded.length) {
+    // Not an error: the chore was assigned fine, the kid's phone just isn't
+    // registered for pushes yet. Tell the parent who, so they can fix it.
+    console.log("[push] no registered device", { source: "chore-assigned", targets: otherTargets.length });
+    return {
+      attempted: 0,
+      accepted: 0,
+      failed: 0,
+      noDevice: otherTargets.map((memberDoc) => normalizeName(memberDoc.data()?.displayName) || "Someone"),
+    };
+  }
+  const recipients = loaded.map((recipient) => ({
     ...recipient,
     title: chore.isBounty === true ? "New Bounty!" : "New Chore Assigned",
     body: chore.isBounty === true

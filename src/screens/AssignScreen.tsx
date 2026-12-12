@@ -60,9 +60,18 @@ const formatNextDue = (value: Date) =>
   ' at ' +
   value.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+const noDeviceMessage = (names: string[]) => {
+  if (names.length > 1) {
+    return 'None of the kids\' phones are set up for notifications yet. Open the app on each phone and allow notifications when asked.';
+  }
+  const name = names[0];
+  return `${name}'s phone isn't set up for notifications yet. Open the app on ${name}'s phone and allow notifications when asked.`;
+};
+
 const notifyQuietly = async (choreId: string) => {
   try {
     const delivery = await notifyChoreAssigned(choreId);
+    if (delivery.noDevice?.length) return noDeviceMessage(delivery.noDevice);
     return delivery.failed > 0
       ? `${delivery.failed} device${delivery.failed === 1 ? '' : 's'} rejected the push.`
       : null;
@@ -340,7 +349,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         setScheduleNotice(editing ? `Saved changes to ${name}.` : null);
         showNotice(
           editing ? 'Schedule Updated' : 'Routine Scheduled',
-          warning ? `${message}\n\nNotification not sent: ${warning}` : message
+          warning ? `${message}\n\nNo notification sent: ${warning}` : message
         );
         return;
       }
@@ -419,7 +428,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       showNotice(
         successMode === 'repeat' ? 'Routine Scheduled' : 'Chore Assigned',
         notificationWarning
-          ? `${successMessage}\n\nNotification not sent: ${notificationWarning}`
+          ? `${successMessage}\n\nNo notification sent: ${notificationWarning}`
           : successMessage
       );
     } catch (error: unknown) {

@@ -60,6 +60,9 @@ export type PushDeliveryResult = {
   attempted: number;
   accepted: number;
   failed: number;
+  /** Who the push was meant for but who has no phone registered for notifications. */
+  noDevice?: string[];
+  skipped?: string;
 };
 
 function getCallableUrl(functionName: string) {

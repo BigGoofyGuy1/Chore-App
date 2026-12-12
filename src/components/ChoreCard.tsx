@@ -20,6 +20,7 @@ const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; lab
   submitted: { background: colors.pointsSofter, text: colors.pointsInk, label: 'Waiting for OK' },
   redo: { background: colors.redoSoft, text: colors.redo, label: 'Try again' },
   approved: { background: colors.doneSoft, text: colors.done, label: 'Done' },
+  missed: { background: colors.track, text: colors.inkFaint, label: 'Missed' },
 };
 
 const formatDate = (date: Date) =>

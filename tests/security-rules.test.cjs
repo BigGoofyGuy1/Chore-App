@@ -189,6 +189,39 @@ describe('Firestore family privacy', () => {
     await assertFails(getDoc(doc(childDb, 'choreTemplates/template-1')));
   });
 
+  test('parents can give late credit for a missed chore, but kids cannot turn it in', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(
+        doc(context.firestore(), 'chores/tpl_2026-12-10'),
+        chore('child-a', 'Kid A', { status: 'missed', scheduledDate: '2026-12-10' })
+      );
+    });
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+    const missedRef = (database) => doc(database, 'chores/tpl_2026-12-10');
+
+    await assertFails(updateDoc(missedRef(childDb), {
+      status: 'submitted',
+      photoUrls: [],
+      completedBy: 'Kid A',
+      completedByUid: 'child-a',
+      completedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(missedRef(childDb), { status: 'in_progress', steps: [] }));
+
+    // Credit without the matching points change is refused.
+    await assertFails(updateDoc(missedRef(parentDb), { status: 'approved', lateCredit: true }));
+
+    const batch = writeBatch(parentDb);
+    batch.update(missedRef(parentDb), {
+      status: 'approved',
+      completedAt: serverTimestamp(),
+      lateCredit: true,
+    });
+    batch.update(doc(parentDb, 'members/child-a'), { points: 5 });
+    await assertSucceeds(batch.commit());
+  });
+
   test('parents can atomically create a routine template and its first occurrence', async () => {
     const parentDb = testEnv.authenticatedContext('parent').firestore();
     const templateRef = doc(parentDb, 'choreTemplates/routine-1');

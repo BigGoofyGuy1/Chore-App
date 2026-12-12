@@ -83,7 +83,7 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
   return (
     <View style={styles.wrapper}>
       <View style={styles.header}>
-        <View>
+        <View style={styles.headerCopy}>
           <Text style={styles.eyebrow}>TODAY</Text>
           <Text style={styles.title}>Routine & schedule</Text>
         </View>
@@ -153,6 +153,7 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
 const styles = StyleSheet.create({
   wrapper: { marginTop: 18 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 },
+  headerCopy: { flex: 1, marginRight: 12 },
   eyebrow: text.eyebrow,
   title: { ...text.sectionTitle, marginTop: 2 },
   link: { color: colors.primaryDark, fontSize: 14, fontFamily: fonts.bodyHeavy, paddingVertical: 8 },

@@ -270,10 +270,10 @@ export const RoutinePlanner: React.FC<RoutinePlannerProps> = ({ profile, familyM
 const styles = StyleSheet.create({
   container: { width: '100%' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 },
-  headerCopy: { flex: 1, paddingRight: 12 },
+  headerCopy: { flex: 1, minWidth: 0, paddingRight: 12 },
   title: text.screenTitle,
   subtitle: { ...text.meta, fontSize: 14, lineHeight: 20, marginTop: 2 },
-  addButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14 },
+  addButton: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 16, minHeight: 46, paddingHorizontal: 14 },
   addButtonText: { color: colors.white, fontSize: 15, fontFamily: fonts.bodyHeavy, marginLeft: 4 },
   card: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, marginBottom: 12, ...cardShadow },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start' },

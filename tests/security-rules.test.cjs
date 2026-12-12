@@ -222,6 +222,111 @@ describe('Firestore family privacy', () => {
     await assertSucceeds(batch.commit());
   });
 
+  test('kids cannot make, price, or approve their own extra chores', async () => {
+    const extraChore = chore('child-a', 'Kid A', {
+      status: 'submitted',
+      points: 0,
+      isExtra: true,
+      extraSource: 'custom',
+      required: false,
+      completedBy: 'Kid A',
+      completedByUid: 'child-a',
+      photoUrls: [],
+    });
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'chores/extra-1'), extraChore);
+    });
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+    const siblingDb = testEnv.authenticatedContext('child-b').firestore();
+    const extraRef = (database) => doc(database, 'chores/extra-1');
+
+    // Kids can't create chores themselves; the server function does it.
+    await assertFails(setDoc(doc(childDb, 'chores/kid-made'), { ...extraChore, status: 'pending' }));
+    // Kids can read their own extra, and attach a photo while it waits.
+    await assertSucceeds(getDoc(extraRef(childDb)));
+    await assertSucceeds(updateDoc(extraRef(childDb), { photoUrls: ['https://example.com/a.jpg'] }));
+    await assertFails(updateDoc(extraRef(siblingDb), { photoUrls: [] }));
+    // ...but can't set points or approve.
+    await assertFails(updateDoc(extraRef(childDb), { points: 50 }));
+    await assertFails(updateDoc(extraRef(childDb), { photoUrls: [], points: 50 }));
+    await assertFails(updateDoc(extraRef(childDb), { status: 'approved' }));
+    const kidBatch = writeBatch(childDb);
+    kidBatch.update(extraRef(childDb), { status: 'approved', points: 5 });
+    kidBatch.update(doc(childDb, 'members/child-a'), { points: 5 });
+    await assertFails(kidBatch.commit());
+
+    // A parent sets the points in the same write that approves, and the
+    // member's points must go up by exactly that much.
+    const wrong = writeBatch(parentDb);
+    wrong.update(extraRef(parentDb), { status: 'approved', points: 8 });
+    wrong.update(doc(parentDb, 'members/child-a'), { points: 5 });
+    await assertFails(wrong.commit());
+
+    const right = writeBatch(parentDb);
+    right.update(extraRef(parentDb), { status: 'approved', points: 8, completedAt: serverTimestamp() });
+    right.update(doc(parentDb, 'members/child-a'), { points: 8 });
+    await assertSucceeds(right.commit());
+    // Once approved, no more photo edits from the kid.
+    await assertFails(updateDoc(extraRef(childDb), { photoUrls: [] }));
+  });
+
+  test('only extra chores can be declined', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(
+        doc(context.firestore(), 'chores/extra-2'),
+        chore('child-a', 'Kid A', { status: 'submitted', isExtra: true, completedByUid: 'child-a' })
+      );
+      await setDoc(
+        doc(context.firestore(), 'chores/assigned-submitted'),
+        chore('child-a', 'Kid A', { status: 'submitted', completedByUid: 'child-a' })
+      );
+    });
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+
+    await assertFails(updateDoc(doc(childDb, 'chores/extra-2'), { status: 'declined' }));
+    await assertFails(updateDoc(doc(parentDb, 'chores/assigned-submitted'), { status: 'declined' }));
+    await assertSucceeds(updateDoc(doc(parentDb, 'chores/extra-2'), {
+      status: 'declined',
+      feedback: '',
+      declinedAt: serverTimestamp(),
+    }));
+    // A declined extra can't be turned back in by the kid.
+    await assertFails(updateDoc(doc(childDb, 'chores/extra-2'), {
+      status: 'submitted',
+      photoUrls: [],
+      completedBy: 'Kid A',
+      completedByUid: 'child-a',
+      completedAt: serverTimestamp(),
+    }));
+  });
+
+  test('parents control the extra chore switch and daily limit', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'families/FAM1'), {
+        familyCode: FAMILY,
+        ownerUid: 'parent',
+        createdAt: new Date(0),
+      });
+    });
+    const parentDb = testEnv.authenticatedContext('parent').firestore();
+    const childDb = testEnv.authenticatedContext('child-a').firestore();
+    const settings = (database, extraChores) => setDoc(doc(database, 'families/FAM1'), {
+      familyCode: FAMILY,
+      extraChores,
+      updatedAt: serverTimestamp(),
+      updatedByUid: database === parentDb ? 'parent' : 'child-a',
+      updatedByName: database === parentDb ? 'Parent' : 'Kid A',
+    }, { merge: true });
+
+    await assertSucceeds(settings(parentDb, { dailyLimit: 5, disabledUids: ['child-b'] }));
+    await assertFails(settings(parentDb, { dailyLimit: 0, disabledUids: [] }));
+    await assertFails(settings(parentDb, { dailyLimit: 3, disabledUids: [], pointsPerExtra: 100 }));
+    await assertFails(settings(childDb, { dailyLimit: 10, disabledUids: [] }));
+    await assertSucceeds(getDoc(doc(childDb, 'families/FAM1')));
+  });
+
   test('parents can atomically create a routine template and its first occurrence', async () => {
     const parentDb = testEnv.authenticatedContext('parent').firestore();
     const templateRef = doc(parentDb, 'choreTemplates/routine-1');

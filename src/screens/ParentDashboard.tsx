@@ -16,6 +16,9 @@ interface ParentDashboardProps {
   familyMembers: Profile[];
   onPressChore: (chore: Chore) => void;
   onApprove: (chore: Chore) => Promise<void>;
+  /** Approve a kid's extra chore for the points the parent picked. */
+  onApproveExtra?: (chore: Chore, points: number) => Promise<void>;
+  onDeclineExtra?: (chore: Chore) => Promise<void>;
   decidingChoreId?: string | null;
   onOpenAssign?: () => void;
 }
@@ -97,10 +100,14 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   familyMembers,
   onPressChore,
   onApprove,
+  onApproveExtra,
+  onDeclineExtra,
   decidingChoreId,
   onOpenAssign,
 }) => {
   const [nowMs, setNowMs] = useState(0);
+  // Points a parent picked for an extra chore before approving it.
+  const [extraPoints, setExtraPoints] = useState<Record<string, number>>({});
 
   useEffect(() => {
     setNowMs(Date.now());
@@ -133,7 +140,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       .map((member) => ({
         member,
         chores: chores
-          .filter((chore) => !chore.isBounty)
+          .filter((chore) => !chore.isBounty && !chore.isExtra)
           .filter((chore) => chore.assignedToUid ? chore.assignedToUid === member.uid : namesMatch(chore.assignedTo, member.displayName))
           .sort(sortChores),
       }))
@@ -218,18 +225,34 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         const submitter = memberFor(chore.completedByUid || chore.assignedToUid, chore.completedBy || chore.assignedTo);
         const submitterName = chore.completedBy || chore.assignedTo || 'Someone';
         const photos = (chore.photoUrls || []).slice(0, 3);
+        const isExtra = chore.isExtra === true;
+        const needsPoints = isExtra && chore.extraSource === 'custom';
+        const pickedPoints = extraPoints[chore.id] ?? (Number(chore.points) || 0);
+        const setPicked = (value: number) =>
+          setExtraPoints((current) => ({ ...current, [chore.id]: Math.max(0, Math.min(500, value)) }));
         return (
-          <View key={chore.id} style={styles.reviewCard}>
+          <View key={chore.id} style={[styles.reviewCard, isExtra && styles.extraReviewCard]}>
             <View style={styles.reviewHeader}>
               <Avatar uid={submitter?.uid} name={submitterName} size={34} />
               <View style={styles.reviewCopy}>
+                {isExtra ? (
+                  <View style={styles.extraTag}>
+                    <Ionicons name="star" size={12} color={colors.primaryDark} />
+                    <Text style={styles.extraTagText}>EXTRA · NOT ASSIGNED</Text>
+                  </View>
+                ) : null}
                 <Text style={styles.choreTitle}>{chore.title}</Text>
-                <Text style={styles.choreMeta}>{submitterName} · {formatDue(chore)}</Text>
+                <Text style={styles.choreMeta}>
+                  {isExtra ? `${submitterName} did this on their own` : `${submitterName} · ${formatDue(chore)}`}
+                </Text>
               </View>
-              <View style={styles.pointsBadge}>
-                <Text style={styles.pointsBadgeText}>+{chore.points}</Text>
-              </View>
+              {isExtra ? null : (
+                <View style={styles.pointsBadge}>
+                  <Text style={styles.pointsBadgeText}>+{chore.points}</Text>
+                </View>
+              )}
             </View>
+            {isExtra && chore.description ? <Text style={styles.extraNote}>&ldquo;{chore.description}&rdquo;</Text> : null}
             {photos.length ? (
               <TouchableOpacity
                 accessibilityRole="button"
@@ -242,6 +265,54 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 ))}
               </TouchableOpacity>
             ) : null}
+            {isExtra && onApproveExtra ? (
+              <>
+                <View style={styles.pointsPicker}>
+                  <Text style={styles.pointsPickerLabel}>{needsPoints ? 'How many points?' : 'Points'}</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Fewer points"
+                    style={styles.stepButton}
+                    disabled={busy || pickedPoints <= 0}
+                    onPress={() => setPicked(pickedPoints - 1)}
+                  >
+                    <Ionicons name="remove" size={20} color={colors.pointsInk} />
+                  </TouchableOpacity>
+                  <Text style={styles.pointsValue} accessibilityLabel={`${pickedPoints} points`}>{pickedPoints}</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="More points"
+                    style={styles.stepButton}
+                    disabled={busy}
+                    onPress={() => setPicked(pickedPoints + 1)}
+                  >
+                    <Ionicons name="add" size={20} color={colors.pointsInk} />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.reviewActions}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={[styles.reviewButton, busy && styles.disabledButton]}
+                    disabled={busy || !onDeclineExtra}
+                    onPress={() => onDeclineExtra?.(chore)}
+                  >
+                    <Text style={styles.reviewButtonText}>Decline</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={[styles.approveButton, (busy || (needsPoints && pickedPoints <= 0)) && styles.disabledButton]}
+                    disabled={busy || (needsPoints && pickedPoints <= 0)}
+                    onPress={() => onApproveExtra(chore, pickedPoints)}
+                  >
+                    {busy ? <ActivityIndicator color={colors.white} size="small" /> : (
+                      <Text style={styles.approveButtonText}>
+                        {needsPoints && pickedPoints <= 0 ? 'Pick points' : `Approve +${pickedPoints}`}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
             <View style={styles.reviewActions}>
               <TouchableOpacity accessibilityRole="button" style={styles.reviewButton} onPress={() => onPressChore(chore)}>
                 <Text style={styles.reviewButtonText}>Review / Redo</Text>
@@ -255,6 +326,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 {busy ? <ActivityIndicator color={colors.white} size="small" /> : <Text style={styles.approveButtonText}>Approve +{chore.points}</Text>}
               </TouchableOpacity>
             </View>
+            )}
           </View>
         );
       }) : (
@@ -392,6 +464,39 @@ const styles = StyleSheet.create({
   kidPoints: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.pointsInk },
 
   reviewCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 14, marginBottom: 12, ...cardShadow },
+  extraReviewCard: { borderWidth: 2, borderColor: colors.primarySoft },
+  extraTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 3,
+  },
+  extraTagText: { fontFamily: fonts.bodyHeavy, fontSize: 11, letterSpacing: 0.5, color: colors.primaryDark },
+  extraNote: { ...text.body, fontSize: 14, color: colors.inkMuted, marginTop: 10 },
+  pointsPicker: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.pointsSofter,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginTop: 12,
+  },
+  pointsPickerLabel: { flex: 1, fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.pointsInk },
+  stepButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.pointsSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pointsValue: { fontFamily: fonts.displayBold, fontSize: 22, color: colors.pointsInk, minWidth: 48, textAlign: 'center' },
   reviewHeader: { flexDirection: 'row', alignItems: 'center' },
   reviewCopy: { flex: 1, marginHorizontal: 10 },
   choreTitle: { fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink },

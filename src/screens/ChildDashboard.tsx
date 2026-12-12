@@ -6,7 +6,7 @@ import { ChoreCard } from '../components/ChoreCard';
 import { TodayPlannerCard } from '../components/TodayPlannerCard';
 import { ChoreDateScope, isDueInScope, toDate } from '../utils/date';
 import { namesMatch } from '../utils/nameMatch';
-import { buildWeeklyConsistency } from '../utils/schedule';
+import { buildWeeklyConsistency, dateKey } from '../utils/schedule';
 import { choreIcon } from '../utils/choreIcon';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, fonts, radii, text } from '../theme';
@@ -22,7 +22,17 @@ interface ChildDashboardProps {
   scope: ChoreDateScope;
   onPressChore: (chore: Chore) => void;
   onOpenPlanner: () => void;
+  /** This kid's extra chores, including declined ones. */
+  extraChores?: Chore[];
+  /** Shows the "I did a chore" button when set. */
+  onOpenExtraChore?: () => void;
 }
+
+const extraStatus = (chore: Chore) => {
+  if (chore.status === 'approved') return { label: `Approved +${chore.points}`, color: colors.done, bg: colors.doneSoft, icon: 'checkmark-circle' as const };
+  if (chore.status === 'declined') return { label: 'Not this time', color: colors.inkMuted, bg: colors.track, icon: 'close-circle' as const };
+  return { label: 'Waiting for a parent', color: colors.pointsInk, bg: colors.pointsSofter, icon: 'time' as const };
+};
 
 const FINISHED_STATUSES = new Set(['submitted', 'approved']);
 
@@ -62,6 +72,8 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
   scope,
   onPressChore,
   onOpenPlanner,
+  extraChores = [],
+  onOpenExtraChore,
 }) => {
   const [bountiesOpen, setBountiesOpen] = useState(false);
   const [hiddenChoreIds, setHiddenChoreIds] = useState<Record<string, true>>({});
@@ -90,6 +102,15 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
       .filter((chore) => isDueInScope(chore.dueAt, scope))
       .sort((left, right) => left.title.localeCompare(right.title, 'en')),
     [chores, scope]
+  );
+
+  const todayKey = dateKey(new Date());
+  const extrasToday = useMemo(
+    () => extraChores
+      .filter((chore) => chore.assignedToUid === profile.uid)
+      .filter((chore) => chore.extraDateKey === todayKey || chore.status === 'submitted')
+      .sort((left, right) => (toDate(right.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER) - (toDate(left.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER)),
+    [extraChores, profile.uid, todayKey]
   );
 
   const dailyThree = assignedRequired.slice(0, 3);
@@ -269,6 +290,41 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
         </View>
       ) : null}
 
+      {onOpenExtraChore || extrasToday.length ? (
+        <View style={styles.extraSection}>
+          {onOpenExtraChore ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="I did a chore that wasn't assigned"
+              style={styles.extraButton}
+              onPress={onOpenExtraChore}
+            >
+              <View style={styles.extraButtonIcon}>
+                <Ionicons name="add" size={24} color={colors.white} />
+              </View>
+              <View style={styles.extraButtonCopy}>
+                <Text style={styles.extraButtonTitle}>I did a chore</Text>
+                <Text style={styles.extraButtonText}>Helped out without being asked? Get credit!</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.primaryDark} />
+            </TouchableOpacity>
+          ) : null}
+          {extrasToday.map((chore) => {
+            const status = extraStatus(chore);
+            return (
+              <View key={chore.id} style={styles.extraRow}>
+                <Ionicons name={choreIcon(chore.title)} size={20} color={colors.primaryDark} />
+                <Text style={styles.extraRowTitle} numberOfLines={1}>{chore.title}</Text>
+                <View style={[styles.extraPill, { backgroundColor: status.bg }]}>
+                  <Ionicons name={status.icon} size={14} color={status.color} />
+                  <Text style={[styles.extraPillText, { color: status.color }]}>{status.label}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
       <View style={[styles.bountySection, !requiredComplete && styles.lockedSection]}>
         <TouchableOpacity
           accessibilityRole="button"
@@ -405,6 +461,33 @@ const styles = StyleSheet.create({
   completeText: { ...text.meta, marginTop: 4, textAlign: 'center' },
 
   listSection: { marginTop: 12 },
+
+  extraSection: { backgroundColor: colors.surface, borderRadius: radii.md, padding: 12, marginTop: 16, ...cardShadow },
+  extraButton: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
+  extraButtonIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  extraButtonCopy: { flex: 1 },
+  extraButtonTitle: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
+  extraButtonText: { ...text.meta },
+  extraRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: 10,
+    marginTop: 10,
+  },
+  extraRowTitle: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
+  extraPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  extraPillText: { fontFamily: fonts.bodyHeavy, fontSize: 12 },
 
   bountySection: { backgroundColor: colors.bountySoft, borderRadius: radii.md, padding: 12, marginTop: 12 },
   lockedSection: { opacity: 0.92 },

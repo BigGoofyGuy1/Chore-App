@@ -10,7 +10,12 @@ import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import { namesMatch } from '../utils/nameMatch';
 import { addConsistencyDay } from '../utils/schedule';
 import { toDate } from '../utils/date';
-import { notifyChoreDecision, notifyChoreSubmitted } from '../utils/callableFunctions';
+import {
+  notifyChoreDecision,
+  notifyChoreSubmitted,
+  submitExtraChore as submitExtraChoreCallable,
+  SubmitExtraChoreParams,
+} from '../utils/callableFunctions';
 import { snapshotExists } from '../utils/firestoreSnapshot';
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -68,11 +73,15 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
   /**
    * Approve a turned-in chore, or with `late` give credit for a missed
    * scheduled chore. Late credit pays the points but skips the weekly streak,
-   * since the kid didn't do it on the day.
+   * since the kid didn't do it on the day. `points` sets what a kid's extra
+   * chore is worth in the same write (a typed-in extra starts at 0).
    */
-  const handleApprove = async (chore: Chore, options: { late?: boolean } = {}) => {
+  const handleApprove = async (chore: Chore, options: { late?: boolean; points?: number } = {}) => {
     if (!profile) return;
     const late = options.late === true;
+    const pointsOverride = chore.isExtra && options.points !== undefined
+      ? Math.max(0, Math.round(Number(options.points) || 0))
+      : null;
     setDecidingChoreId(chore.id);
     try {
       const approval = await runTransaction(db, async (transaction) => {
@@ -110,7 +119,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
           throw new Error("The chore recipient is not in your family.");
         }
 
-        const awardedPoints = Number(latestChore.points) || 0;
+        const awardedPoints = pointsOverride ?? (Number(latestChore.points) || 0);
         if (awardedPoints < 0) throw new Error("Chore points cannot be negative.");
         const currentPoints = (memberSnap.data() as Profile).points || 0;
         const newPoints = currentPoints + awardedPoints;
@@ -118,13 +127,17 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         transaction.update(memberRef, { points: newPoints });
         transaction.update(choreRef, late
           ? { status: "approved", completedAt: serverTimestamp(), lateCredit: true }
-          : { status: "approved", completedAt: serverTimestamp() });
+          : { status: "approved", completedAt: serverTimestamp(), points: awardedPoints });
         transaction.set(logRef, {
           familyCode: childMember.familyCode,
           memberUid: childMember.uid,
           memberName: childMember.displayName,
           pointsDelta: awardedPoints,
-          note: late ? `Done late: ${latestChore.title}` : `Chore approved: ${latestChore.title}`,
+          note: late
+            ? `Done late: ${latestChore.title}`
+            : latestChore.isExtra
+              ? `Extra chore approved: ${latestChore.title}`
+              : `Chore approved: ${latestChore.title}`,
           createdAt: serverTimestamp(),
           createdByUid: profile.uid,
           createdByName: profile.displayName,
@@ -145,7 +158,8 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       // Points are already saved at this point, so a failure here must not
       // surface as "Approve failed". Log it and continue with no bonus.
       let consistencyBonus = 0;
-      if (!late && !chore.isBounty && chore.required !== false) {
+      // Extras count too: the kid did a chore that day, unprompted.
+      if (!late && (chore.isExtra || (!chore.isBounty && chore.required !== false))) {
         try {
           consistencyBonus = await recordConsistencyDay(approval.member.uid, approval.submittedAt);
         } catch (consistencyError) {
@@ -218,6 +232,89 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       return false;
     } finally {
       setDecidingChoreId(null);
+    }
+  };
+
+  /** Turn down a kid's extra chore. No points move. */
+  const handleDecline = async (chore: Chore, note = "") => {
+    if (!profile || !chore.isExtra) return false;
+    setDecidingChoreId(chore.id);
+    try {
+      await updateDoc(doc(collection(db, "chores"), chore.id), {
+        status: "declined",
+        feedback: note.trim(),
+        declinedAt: serverTimestamp(),
+      });
+      try {
+        await notifyChoreDecision(chore.id);
+      } catch (notificationError) {
+        console.warn("Decline notification failed:", notificationError);
+      }
+      return true;
+    } catch (error: unknown) {
+      console.error("Decline Error:", error);
+      Alert.alert("Decline Failed", getErrorMessage(error, "Unable to decline this chore."));
+      return false;
+    } finally {
+      setDecidingChoreId(null);
+    }
+  };
+
+  const uploadProofPhotos = async (choreId: string, assets: Array<{ uri: string }>) => {
+    if (!profile) return [];
+    return Promise.all(assets.map(async (asset, i) => {
+      const manipResult = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        [{ resize: { width: 1200 } }],
+        { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG }
+      );
+      const reference = ref(storage, `choreProofs/${profile.familyCode}/${choreId}/${Date.now()}-${i}.jpg`);
+      await putFile(reference, manipResult.uri, {
+        contentType: "image/jpeg",
+        customMetadata: { choreId, uploaderUid: profile.uid },
+      });
+      return getDownloadURL(reference);
+    }));
+  };
+
+  /**
+   * A kid turns in a chore nobody assigned. The server makes the chore (with
+   * points from the template, never from the kid); photos are attached after.
+   */
+  const submitExtraChore = async (params: SubmitExtraChoreParams, photos: Array<{ uri: string }> = []) => {
+    if (!profile) return false;
+    setUploading(true);
+    try {
+      const { choreId } = await submitExtraChoreCallable(params);
+
+      let photoWarning: string | null = null;
+      if (photos.length) {
+        try {
+          const urls = await uploadProofPhotos(choreId, photos.slice(0, 6));
+          await updateDoc(doc(collection(db, "chores"), choreId), { photoUrls: urls });
+        } catch (photoError) {
+          photoWarning = getErrorMessage(photoError, "The photo could not be uploaded.");
+          console.warn("Extra chore photo upload failed:", photoError);
+        }
+      }
+
+      try {
+        await notifyChoreSubmitted(choreId);
+      } catch (notificationError) {
+        console.warn("Parent notification failed:", notificationError);
+      }
+
+      triggerHapticSuccess();
+      if (photoWarning) {
+        Alert.alert("Sent Without Photo", "Your chore was sent, but the photo didn't upload: " + photoWarning);
+      }
+      return true;
+    } catch (error: unknown) {
+      console.error("Extra chore error:", error);
+      Alert.alert("Couldn't Send", getErrorMessage(error, "Try again in a moment."));
+      return false;
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -306,5 +403,13 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
     }
   };
 
-  return { handleApprove, handleRedo, uploadProof, uploading, decidingChoreId };
+  return {
+    handleApprove,
+    handleRedo,
+    handleDecline,
+    uploadProof,
+    submitExtraChore,
+    uploading,
+    decidingChoreId,
+  };
 }

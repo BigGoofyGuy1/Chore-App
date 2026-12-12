@@ -53,6 +53,8 @@ import { FamilyScreen } from "./src/screens/FamilyScreen";
 import { ParentSettingsScreen } from "./src/screens/ParentSettingsScreen";
 import { PlannerScreen } from "./src/screens/PlannerScreen";
 import { ChoreDetailModal } from "./src/components/ChoreDetailModal";
+import { ExtraChoreSheet } from "./src/components/ExtraChoreSheet";
+import { extrasAllowedFor } from "./src/utils/familySettings";
 import { NavBtn } from "./src/components/NavBtn";
 import { ParentWebPortal } from "./src/components/ParentWebPortal";
 import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
@@ -94,6 +96,7 @@ function AppContent() {
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>("Today");
   const [selectedChore, setSelectedChore] = useState<Chore | null>(null);
+  const [extraSheetOpen, setExtraSheetOpen] = useState(false);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [notificationIssue, setNotificationIssue] = useState<"permission" | "registration" | null>(null);
   const [notificationSyncVersion, setNotificationSyncVersion] = useState(0);
@@ -281,14 +284,28 @@ function AppContent() {
     loading: loadingData,
     error: familyDataError,
   } = useFamilyData(profile);
-  const { handleApprove, handleRedo, uploadProof, uploading, decidingChoreId } = useChoreActions(profile, familyMembers);
+  const {
+    handleApprove,
+    handleRedo,
+    handleDecline,
+    uploadProof,
+    submitExtraChore,
+    uploading,
+    decidingChoreId,
+  } = useChoreActions(profile, familyMembers);
   // Missed scheduled chores never show up as work to do; only the parent's
-  // "Missed this week" list uses them.
-  const { chores, missedChores } = useMemo(() => {
+  // "Missed this week" list uses them. Declined extras only show on the kid's
+  // own "I did a chore" list.
+  const { chores, missedChores, extraChores } = useMemo(() => {
     const open: Chore[] = [];
     const missed: Chore[] = [];
-    loadedChores.forEach((chore) => (chore.status === "missed" ? missed : open).push(chore));
-    return { chores: open, missedChores: missed };
+    const extras: Chore[] = [];
+    loadedChores.forEach((chore) => {
+      if (chore.isExtra) extras.push(chore);
+      if (chore.status === "missed") missed.push(chore);
+      else if (chore.status !== "declined") open.push(chore);
+    });
+    return { chores: open, missedChores: missed, extraChores: extras };
   }, [loadedChores]);
 
   useEffect(() => {
@@ -477,6 +494,16 @@ function AppContent() {
     await handleApprove(chore, { late: true });
   };
 
+  const onApproveExtra = async (chore: Chore, points: number) => {
+    const success = await handleApprove(chore, { points });
+    if (success) setSelectedChore(null);
+  };
+
+  const onDeclineExtra = async (chore: Chore) => {
+    const success = await handleDecline(chore);
+    if (success) setSelectedChore(null);
+  };
+
   const onUploadProof = async (chore: Chore) => {
     const success = await uploadProof(chore);
     if (success) setSelectedChore(null);
@@ -546,11 +573,31 @@ function AppContent() {
   const renderContent = () => {
     switch (activeTab) {
       case "Today":
-        return <ChildDashboard key="today" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="today" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
+        return (
+          <ChildDashboard
+            key="today"
+            profile={profile}
+            chores={chores}
+            rewards={rewards}
+            familyMembers={familyMembers}
+            routines={routines}
+            routineCompletions={routineCompletions}
+            calendarEvents={calendarEvents}
+            scope="today"
+            onPressChore={setSelectedChore}
+            onOpenPlanner={() => setActiveTab("Planner")}
+            extraChores={extraChores}
+            onOpenExtraChore={
+              profile.role === "child" && extrasAllowedFor(familySettings.extraChores, profile.uid)
+                ? () => setExtraSheetOpen(true)
+                : undefined
+            }
+          />
+        );
       case "Week":
         return <ChildDashboard key="week" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="week" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Review":
-        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
+        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} onApproveExtra={onApproveExtra} onDeclineExtra={onDeclineExtra} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":
@@ -671,9 +718,18 @@ function AppContent() {
         onUploadProof={onUploadProof}
         onApprove={onApprove}
         onRedo={onRedo}
+        onDecline={onDeclineExtra}
         uploading={uploading}
         deciding={decidingChoreId === liveSelectedChore?.id}
       />
+      {profile.role === "child" ? (
+        <ExtraChoreSheet
+          visible={extraSheetOpen}
+          onClose={() => setExtraSheetOpen(false)}
+          onSubmit={submitExtraChore}
+          submitting={uploading}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

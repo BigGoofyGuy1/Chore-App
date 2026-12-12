@@ -139,20 +139,36 @@ service cloud.firestore {
     }
 
     // "missed" -> "approved" is a parent giving credit for a missed scheduled chore late.
+    // The paid points are the chore's points after this write, so a parent can
+    // set the points for a kid's typed-in extra chore in the same write that
+    // approves it (parents could already edit points in a separate write).
     function validChoreApproval() {
       return resource.data.status in ["submitted", "missed"] &&
         request.resource.data.status == "approved" &&
         completedMemberUid() != null &&
         exists(memberRef(completedMemberUid())) &&
         memberDoc(completedMemberUid()).data.familyCode == resource.data.familyCode &&
-        resource.data.points >= 0 &&
+        request.resource.data.points is int &&
+        request.resource.data.points >= 0 &&
         getAfter(memberRef(completedMemberUid())).data.points ==
-          memberDoc(completedMemberUid()).data.points + resource.data.points;
+          memberDoc(completedMemberUid()).data.points + request.resource.data.points;
+    }
+
+    function isExtraChore(data) {
+      return data.keys().hasAll(["isExtra"]) && data.isExtra == true;
+    }
+
+    // Only a kid's extra chore can be declined; assigned chores get a redo instead.
+    function validExtraDecline() {
+      return resource.data.status == "submitted" &&
+        isExtraChore(resource.data) &&
+        request.resource.data.status == "declined";
     }
 
     function validParentChoreStatusTransition() {
       return request.resource.data.status == resource.data.status ||
         (resource.data.status == "submitted" && request.resource.data.status == "redo") ||
+        validExtraDecline() ||
         validChoreApproval();
     }
 
@@ -180,6 +196,30 @@ service cloud.firestore {
         request.resource.data.completedBy == myDisplayName() &&
         resource.data.status in ["pending", "in_progress", "redo"] &&
         (canSubmitAssignedChore() || canClaimAndSubmitBounty());
+    }
+
+    // Extra chores are made by the submitExtraChore function already turned in.
+    // The kid may only attach proof photos to their own while it waits for review.
+    function validChildExtraPhotos() {
+      return sameKeys(["photoUrls"]) &&
+        isExtraChore(resource.data) &&
+        resource.data.status == "submitted" &&
+        resource.data.assignedToUid == request.auth.uid &&
+        resource.data.completedByUid == request.auth.uid &&
+        request.resource.data.photoUrls is list &&
+        request.resource.data.photoUrls.size() <= 6;
+    }
+
+    function validExtraChoreSettings(data) {
+      return !data.keys().hasAny(["extraChores"]) || (
+        data.extraChores is map &&
+        data.extraChores.keys().hasOnly(["dailyLimit", "disabledUids"]) &&
+        data.extraChores.dailyLimit is int &&
+        data.extraChores.dailyLimit >= 1 &&
+        data.extraChores.dailyLimit <= 10 &&
+        data.extraChores.disabledUids is list &&
+        data.extraChores.disabledUids.size() <= 50
+      );
     }
 
     function validRewardData(data) {
@@ -392,10 +432,12 @@ service cloud.firestore {
         sameKeys([
           "familyCode",
           "reminderSettings",
+          "extraChores",
           "updatedAt",
           "updatedByUid",
           "updatedByName"
         ]) &&
+        validExtraChoreSettings(request.resource.data) &&
         request.resource.data.updatedByUid == request.auth.uid &&
         request.resource.data.updatedByName == myDisplayName();
     }
@@ -413,7 +455,8 @@ service cloud.firestore {
           resource.data.familyCode == myFamilyCode() &&
           (
             validChildStepUpdate() ||
-            validChildSubmission()
+            validChildSubmission() ||
+            validChildExtraPhotos()
           ));
     }
 

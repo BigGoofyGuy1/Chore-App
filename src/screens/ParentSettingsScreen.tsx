@@ -5,6 +5,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -18,10 +19,13 @@ import { AppVersionInfo } from '../components/AppVersionInfo';
 import { db } from '../firebase';
 import { Chore, FamilySettings, Profile } from '../types';
 import {
+  EXTRA_DAILY_LIMIT_OPTIONS,
   formatReminderLeadMinutes,
+  normalizeExtraChoreSettings,
   normalizeReminderSettings,
   REMINDER_LEAD_OPTIONS,
 } from '../utils/familySettings';
+import { Avatar } from '../components/Avatar';
 import { namesMatch } from '../utils/nameMatch';
 import { sendChoreReminders } from '../utils/callableFunctions';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
@@ -86,6 +90,8 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const extraSettings = normalizeExtraChoreSettings(familySettings.extraChores);
+  const [savingExtras, setSavingExtras] = useState(false);
 
   useEffect(() => {
     setMorningReminderTime(
@@ -183,6 +189,36 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
     }
   };
 
+  // Saves right away, like a settings toggle should.
+  const saveExtraSettings = async (next: { dailyLimit?: number; disabledUids?: string[] }) => {
+    if (!profile.familyCode) return;
+    setSavingExtras(true);
+    try {
+      await setDoc(
+        doc(collection(db, 'families'), profile.familyCode),
+        {
+          familyCode: profile.familyCode,
+          extraChores: normalizeExtraChoreSettings({ ...extraSettings, ...next }),
+          updatedAt: serverTimestamp(),
+          updatedByUid: profile.uid,
+          updatedByName: profile.displayName,
+        },
+        { merge: true }
+      );
+    } catch (error: unknown) {
+      console.error('Save extra chore settings error:', error);
+      Alert.alert('Save Failed', error instanceof Error ? error.message : 'Unable to update extra chore settings.');
+    } finally {
+      setSavingExtras(false);
+    }
+  };
+
+  const toggleKidExtras = (uid: string, allowed: boolean) => {
+    const disabled = new Set(extraSettings.disabledUids);
+    if (allowed) disabled.delete(uid); else disabled.add(uid);
+    void saveExtraSettings({ disabledUids: Array.from(disabled) });
+  };
+
   const sendReminderForChore = async (chore: Chore) => {
     const recipients = getChoreRecipients(chore);
     if (!recipients.length) {
@@ -236,6 +272,52 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
       <Text style={styles.title}>Parent settings</Text>
 
       <InviteCard familyCode={profile.familyCode} />
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Extra chores</Text>
+        <Text style={styles.helperText}>
+          Kids can turn in chores nobody assigned, like taking the trash out on their own. They show up on Review marked
+          Extra, and no points move until you approve.
+        </Text>
+        {childRecipients.length ? childRecipients.map((child) => {
+          const allowed = !extraSettings.disabledUids.includes(child.uid);
+          return (
+            <View key={child.uid} style={styles.choreRow}>
+              <Avatar uid={child.uid} name={child.displayName} size={32} />
+              <View style={styles.choreCopy}>
+                <Text style={styles.choreTitle}>{child.displayName}</Text>
+                <Text style={styles.choreMeta}>{allowed ? 'Allow extra chores' : 'Extra chores off'}</Text>
+              </View>
+              <Switch
+                accessibilityLabel={`Allow extra chores for ${child.displayName}`}
+                value={allowed}
+                disabled={savingExtras}
+                onValueChange={(value) => toggleKidExtras(child.uid, value)}
+                trackColor={{ true: colors.primary, false: colors.track }}
+                thumbColor={colors.white}
+              />
+            </View>
+          );
+        }) : <Text style={styles.emptyText}>Invite a kid to turn this on.</Text>}
+        <Text style={styles.inputLabel}>Most extras per kid each day</Text>
+        <View style={styles.chipRow}>
+          {EXTRA_DAILY_LIMIT_OPTIONS.map((limit) => {
+            const active = extraSettings.dailyLimit === limit;
+            return (
+              <TouchableOpacity
+                key={limit}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.chip, active && styles.chipActive]}
+                disabled={savingExtras || active}
+                onPress={() => void saveExtraSettings({ dailyLimit: limit })}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{limit}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Reminder Schedule</Text>

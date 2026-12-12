@@ -21,6 +21,7 @@ const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; lab
   redo: { background: colors.redoSoft, text: colors.redo, label: 'Try again' },
   approved: { background: colors.doneSoft, text: colors.done, label: 'Done' },
   missed: { background: colors.track, text: colors.inkFaint, label: 'Missed' },
+  declined: { background: colors.track, text: colors.inkFaint, label: 'Not this time' },
 };
 
 const formatDate = (date: Date) =>

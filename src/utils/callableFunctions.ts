@@ -187,3 +187,50 @@ export function notifyChoreAssigned(choreId: string) {
 export function sendChoreReminders(choreIds: string[]) {
   return callPublicCallable<PushDeliveryResult>("sendChoreRemindersApi", { choreIds });
 }
+
+export type ExtraChoreOption = {
+  templateId: string;
+  title: string;
+  points: number;
+};
+
+export type ExtraChoreOptionsResult = {
+  allowed: boolean;
+  dailyLimit: number;
+  usedToday: number;
+  options: ExtraChoreOption[];
+};
+
+export type SubmitExtraChoreParams = {
+  templateId?: string;
+  title?: string;
+  note?: string;
+};
+
+export type SubmitExtraChoreResult = {
+  choreId: string;
+  title: string;
+  points: number;
+  needsPoints: boolean;
+};
+
+const deviceTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export function getExtraChoreOptions() {
+  return callPublicCallable<ExtraChoreOptionsResult>("getExtraChoreOptionsApi", {
+    timeZone: deviceTimeZone(),
+  });
+}
+
+export function submitExtraChore(params: SubmitExtraChoreParams) {
+  return callPublicCallable<SubmitExtraChoreResult>("submitExtraChoreApi", {
+    ...params,
+    timeZone: deviceTimeZone(),
+  });
+}

@@ -3,8 +3,9 @@ export type Role = "parent" | "child";
 /**
  * "missed": a repeating schedule's copy the kid never turned in before the next
  * copy's day started. It leaves the kid's screens; parents see it for a week.
+ * "declined": a parent turned down a kid's extra chore (only extras can be declined).
  */
-export type ChoreStatus = "pending" | "in_progress" | "submitted" | "redo" | "approved" | "missed";
+export type ChoreStatus = "pending" | "in_progress" | "submitted" | "redo" | "approved" | "missed" | "declined";
 
 export type RepeatInterval = "none" | "daily" | "weekly" | "monthly";
 
@@ -96,10 +97,19 @@ export type FamilyReminderSettings = {
   finalReminderLeadMinutes: number;
 };
 
+/** Kids turning in chores nobody assigned. */
+export type ExtraChoreSettings = {
+  /** Most extras one kid can turn in per day. */
+  dailyLimit: number;
+  /** Kids with the "Allow extra chores" switch off. */
+  disabledUids: string[];
+};
+
 export type FamilySettings = {
   familyCode: string;
   ownerUid?: string | null;
   reminderSettings: FamilyReminderSettings;
+  extraChores: ExtraChoreSettings;
   updatedAt?: any;
   updatedByUid?: string | null;
   updatedByName?: string | null;
@@ -134,6 +144,14 @@ export type Chore = {
   missedAt?: any;
   /** True when a parent gave credit for a missed chore after the fact. */
   lateCredit?: boolean;
+  /** A chore the kid did without it being assigned, waiting on a parent. */
+  isExtra?: boolean;
+  /** "template": picked from saved chores (points come from it); "custom": typed in (parent sets points). */
+  extraSource?: "template" | "custom";
+  extraTemplateId?: string | null;
+  /** The day (YYYY-MM-DD) the kid turned the extra in, for the daily limit. */
+  extraDateKey?: string;
+  declinedAt?: any;
 };
 
 export type ChoreTemplate = {

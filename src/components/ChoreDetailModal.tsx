@@ -27,6 +27,8 @@ interface ChoreDetailModalProps {
   onUploadProof: (chore: Chore) => Promise<void>;
   onApprove: (chore: Chore) => Promise<void>;
   onRedo: (chore: Chore, feedback: string) => Promise<void>;
+  /** Turn down a kid's extra chore (extras get Decline instead of Needs Redo). */
+  onDecline?: (chore: Chore) => Promise<void>;
   uploading: boolean;
   deciding?: boolean;
 }
@@ -46,6 +48,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
   onUploadProof,
   onApprove,
   onRedo,
+  onDecline,
   uploading,
   deciding = false,
 }) => {
@@ -180,8 +183,12 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                 )}
 
                 <View style={styles.detailItem}>
-                  <Text style={styles.detailLabel}>Deadline</Text>
-                  <Text style={styles.detailValue}>{chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'None'}</Text>
+                  <Text style={styles.detailLabel}>{chore.isExtra ? 'Turned in' : 'Deadline'}</Text>
+                  <Text style={styles.detailValue}>
+                    {chore.isExtra
+                      ? `Extra chore${chore.extraDateKey ? ` · ${chore.extraDateKey}` : ''}`
+                      : chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'None'}
+                  </Text>
                 </View>
 
                 {chore.status === 'redo' && chore.feedback ? (
@@ -262,9 +269,15 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                             accessibilityRole="button"
                             style={[styles.secondaryBtn, styles.flexButton, styles.buttonSpacer]}
                             disabled={deciding}
-                            onPress={() => setShowRedoForm(true)}
+                            onPress={() => {
+                              if (chore.isExtra) {
+                                if (onDecline) void onDecline(chore);
+                              } else {
+                                setShowRedoForm(true);
+                              }
+                            }}
                           >
-                            <Text style={styles.secondaryBtnText}>Needs Redo</Text>
+                            <Text style={styles.secondaryBtnText}>{chore.isExtra ? 'Decline' : 'Needs Redo'}</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
                             accessibilityRole="button"
@@ -272,7 +285,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                             disabled={deciding}
                             onPress={() => onApprove(chore)}
                           >
-                            <Text style={styles.primaryBtnText}>Approve & Pay</Text>
+                            <Text style={styles.primaryBtnText}>{chore.isExtra ? `Approve +${chore.points}` : 'Approve & Pay'}</Text>
                           </TouchableOpacity>
                         </View>
                       )}

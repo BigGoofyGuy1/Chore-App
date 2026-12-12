@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -270,7 +270,7 @@ function AppContent() {
   }, [syncNotificationRegistration]);
 
   const {
-    chores,
+    chores: loadedChores,
     choreTemplates,
     familyMembers,
     rewards,
@@ -282,6 +282,14 @@ function AppContent() {
     error: familyDataError,
   } = useFamilyData(profile);
   const { handleApprove, handleRedo, uploadProof, uploading, decidingChoreId } = useChoreActions(profile, familyMembers);
+  // Missed scheduled chores never show up as work to do; only the parent's
+  // "Missed this week" list uses them.
+  const { chores, missedChores } = useMemo(() => {
+    const open: Chore[] = [];
+    const missed: Chore[] = [];
+    loadedChores.forEach((chore) => (chore.status === "missed" ? missed : open).push(chore));
+    return { chores: open, missedChores: missed };
+  }, [loadedChores]);
 
   useEffect(() => {
     activeProfileRef.current = profile;
@@ -465,6 +473,10 @@ function AppContent() {
     if (success) setSelectedChore(null);
   };
 
+  const onGiveLateCredit = async (chore: Chore) => {
+    await handleApprove(chore, { late: true });
+  };
+
   const onUploadProof = async (chore: Chore) => {
     const success = await uploadProof(chore);
     if (success) setSelectedChore(null);
@@ -476,7 +488,8 @@ function AppContent() {
   };
 
   const liveSelectedChore = selectedChore
-    ? chores.find((chore) => chore.id === selectedChore.id) || selectedChore
+    ? chores.find((chore) => chore.id === selectedChore.id) ||
+      (missedChores.some((chore) => chore.id === selectedChore.id) ? null : selectedChore)
     : null;
 
   if (loadingProfile || (user && profile && loadingData)) {
@@ -537,7 +550,7 @@ function AppContent() {
       case "Week":
         return <ChildDashboard key="week" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="week" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Review":
-        return <ParentDashboard profile={profile} chores={chores} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
+        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":

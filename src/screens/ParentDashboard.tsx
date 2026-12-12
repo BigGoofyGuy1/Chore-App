@@ -10,6 +10,9 @@ import { toDate } from '../utils/date';
 interface ParentDashboardProps {
   profile: Profile;
   chores: Chore[];
+  /** Scheduled chores the kids never turned in (status "missed"). */
+  missedChores?: Chore[];
+  onGiveLateCredit?: (chore: Chore) => Promise<void>;
   familyMembers: Profile[];
   onPressChore: (chore: Chore) => void;
   onApprove: (chore: Chore) => Promise<void>;
@@ -41,6 +44,35 @@ const formatDue = (chore: Chore) => {
   return dueAt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
 
+const MISSED_WINDOW_DAYS = 7;
+
+const localDateKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/** The day a missed chore was meant for: its scheduled date, else its due date. */
+const missedDay = (chore: Chore): Date | null => {
+  if (chore.scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(chore.scheduledDate)) {
+    const [year, month, day] = chore.scheduledDate.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+  return toDate(chore.dueAt);
+};
+
+/** Missed chores from the last week, newest first. Unclaimed bounties weren't anyone's to miss. */
+export const missedThisWeek = (missedChores: Chore[], now: Date = new Date()) => {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - MISSED_WINDOW_DAYS);
+  const startKey = localDateKey(start);
+  return missedChores
+    .filter((chore) => !(chore.isBounty && !chore.assignedToUid))
+    .filter((chore) => {
+      const day = missedDay(chore);
+      return !!day && localDateKey(day) >= startKey;
+    })
+    .sort((left, right) => (missedDay(right)?.getTime() ?? 0) - (missedDay(left)?.getTime() ?? 0));
+};
+
 const sortChores = (left: Chore, right: Chore) => {
   const statusDifference = (STATUS_CONFIG[left.status]?.order ?? 9) - (STATUS_CONFIG[right.status]?.order ?? 9);
   if (statusDifference) return statusDifference;
@@ -52,6 +84,8 @@ const sortChores = (left: Chore, right: Chore) => {
 export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   profile,
   chores,
+  missedChores = [],
+  onGiveLateCredit,
   familyMembers,
   onPressChore,
   onApprove,
@@ -98,6 +132,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       .filter((section) => section.chores.length),
     [chores, familyMembers]
   );
+  const missed = useMemo(() => missedThisWeek(missedChores), [missedChores]);
   const openChores = chores.filter((chore) => !['approved', 'submitted'].includes(chore.status));
   const overdueCount = openChores.filter((chore) => nowMs > 0 && dueAtMs(chore) < nowMs).length;
 
@@ -250,6 +285,51 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         </View>
       )) : <Text style={styles.emptyText}>No required chores assigned yet.</Text>}
 
+      {missed.length ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.missedTitleRow}>
+              <Ionicons name="calendar-clear-outline" size={18} color={colors.inkMuted} />
+              <Text style={styles.sectionTitle}>Missed this week</Text>
+            </View>
+            <Text style={styles.sectionCount}>{missed.length}</Text>
+          </View>
+          <Text style={styles.missedHint}>Repeating chores that weren&apos;t turned in before the next one came up.</Text>
+          {missed.map((chore) => {
+            const member = memberFor(chore.assignedToUid, chore.assignedTo);
+            const name = member?.displayName || chore.assignedTo || 'Someone';
+            const day = missedDay(chore);
+            const busy = decidingChoreId === chore.id;
+            return (
+              <View key={chore.id} style={styles.choreRow}>
+                <Avatar uid={member?.uid || chore.assignedToUid} name={name} size={28} />
+                <View style={[styles.choreCopy, styles.missedCopy]}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>{chore.title}</Text>
+                  <Text style={styles.rowMeta}>
+                    {name} · {day ? day.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Earlier'}
+                  </Text>
+                </View>
+                {onGiveLateCredit && (chore.assignedToUid || member) ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mark ${chore.title} done late and give ${name} ${chore.points} points`}
+                    style={[styles.lateButton, busy && styles.disabledButton]}
+                    disabled={busy}
+                    onPress={() => onGiveLateCredit(chore)}
+                  >
+                    {busy ? (
+                      <ActivityIndicator color={colors.done} size="small" />
+                    ) : (
+                      <Text style={styles.lateButtonText}>Done late +{chore.points}</Text>
+                    )}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
       <View style={[styles.section, styles.bountySection]}>
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, styles.bountyTitle]}>Optional Bounties</Text>
@@ -361,6 +441,20 @@ const styles = StyleSheet.create({
   rowTitle: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.ink },
   rowMeta: { ...text.meta, fontSize: 12, marginTop: 2 },
   rowStatus: { fontFamily: fonts.bodyHeavy, fontSize: 12, marginLeft: 8 },
+  missedTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  missedHint: { ...text.meta, fontSize: 12, marginBottom: 6 },
+  missedCopy: { marginLeft: 10 },
+  lateButton: {
+    minHeight: 36,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colors.done,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  lateButtonText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.done },
   bountySection: { backgroundColor: colors.bountySoft },
   bountyTitle: { color: colors.bountyInk },
   bountyCount: { fontFamily: fonts.bodyHeavy, fontSize: 14, color: colors.bountyInk },

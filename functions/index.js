@@ -4,6 +4,7 @@ const { FieldValue, Timestamp, getFirestore } = require("firebase-admin/firestor
 const { getMessaging } = require("firebase-admin/messaging");
 const { getAuth } = require("firebase-admin/auth");
 const crypto = require("crypto");
+const { findMissedScheduleCopies, MISSABLE_STATUSES } = require("./missedChores");
 
 initializeApp();
 
@@ -176,9 +177,51 @@ async function materializeActiveChoreTemplates() {
         });
       }
     });
+
+    try {
+      await markMissedScheduleCopies(templateSnap.id, templateSnap.data()?.schedule?.timezone, now);
+    } catch (error) {
+      console.error("Marking missed chores failed for template", templateSnap.id, error);
+    }
   }
 
   return null;
+}
+
+// Once a schedule's next copy is due today, the older copy the kid never
+// turned in is marked missed so it leaves the kid's Today screen. Parents
+// still see it in "Missed this week" and can give credit for it late.
+async function markMissedScheduleCopies(templateId, timeZone, now) {
+  const snap = await db
+    .collection("chores")
+    .where("templateId", "==", templateId)
+    .where("archivedAt", "==", null)
+    .get();
+  if (snap.empty) return 0;
+
+  const todayKey = templateDateKey(now, timeZone);
+  const missedIds = findMissedScheduleCopies(
+    templateId,
+    snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })),
+    todayKey
+  );
+  if (!missedIds.length) return 0;
+
+  return db.runTransaction(async (tx) => {
+    const refs = missedIds.map((id) => db.collection("chores").doc(id));
+    const fresh = await tx.getAll(...refs);
+    let marked = 0;
+    fresh.forEach((docSnap) => {
+      // The kid may have turned it in a moment ago; never undo that.
+      if (!docSnap.exists || !MISSABLE_STATUSES.has(docSnap.data()?.status)) return;
+      tx.update(docSnap.ref, {
+        status: "missed",
+        missedAt: FieldValue.serverTimestamp(),
+      });
+      marked += 1;
+    });
+    return marked;
+  });
 }
 
 async function rollRepeatingChores(repeat, computeNextDueAt) {
@@ -1725,10 +1768,45 @@ async function archiveApprovedOneOffChores() {
   return null;
 }
 
+// Missed chores stay visible to parents for a week ("Missed this week"), then
+// are archived like approved ones so the apps stop loading them.
+const MISSED_CHORE_ARCHIVE_AFTER_DAYS = 8;
+
+async function archiveOldMissedChores() {
+  const cutoffMillis = Date.now() - MISSED_CHORE_ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  const snap = await db
+    .collection("chores")
+    .where("status", "==", "missed")
+    .where("archivedAt", "==", null)
+    .get();
+
+  const stale = snap.docs.filter((docSnap) => {
+    const missedAt = docSnap.data()?.missedAt;
+    const missedMillis = missedAt?.toMillis ? missedAt.toMillis() : null;
+    return missedMillis === null || missedMillis < cutoffMillis;
+  });
+
+  const chunkSize = 400;
+  for (let i = 0; i < stale.length; i += chunkSize) {
+    const batch = db.batch();
+    stale.slice(i, i + chunkSize).forEach((docSnap) => {
+      batch.update(docSnap.ref, { archivedAt: FieldValue.serverTimestamp(), archived: true });
+    });
+    await batch.commit();
+  }
+
+  console.log(`Archived ${stale.length} missed chores.`);
+  return null;
+}
+
 exports.archiveApprovedChores = functions.pubsub
   .schedule("30 0 * * *")
   .timeZone(DEFAULT_TIMEZONE)
-  .onRun(async () => archiveApprovedOneOffChores());
+  .onRun(async () => {
+    await archiveApprovedOneOffChores();
+    await archiveOldMissedChores();
+    return null;
+  });
 
 // Recreates missing "chore_approved" points logs for the caller's own family.
 // Always scoped to the caller's family; any familyCode in the request is ignored.

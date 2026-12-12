@@ -138,8 +138,9 @@ service cloud.firestore {
         : resource.data.assignedToUid;
     }
 
+    // "missed" -> "approved" is a parent giving credit for a missed scheduled chore late.
     function validChoreApproval() {
-      return resource.data.status == "submitted" &&
+      return resource.data.status in ["submitted", "missed"] &&
         request.resource.data.status == "approved" &&
         completedMemberUid() != null &&
         exists(memberRef(completedMemberUid())) &&

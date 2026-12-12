@@ -70,8 +70,14 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
     });
   };
 
-  const handleApprove = async (chore: Chore) => {
+  /**
+   * Approve a turned-in chore, or with `late` give credit for a missed
+   * scheduled chore. Late credit pays the points but skips the weekly streak,
+   * since the kid didn't do it on the day.
+   */
+  const handleApprove = async (chore: Chore, options: { late?: boolean } = {}) => {
     if (!profile) return;
+    const late = options.late === true;
     setDecidingChoreId(chore.id);
     try {
       const approval = await runTransaction(db, async (transaction) => {
@@ -81,7 +87,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         if (!snapshotExists(choreSnap)) throw new Error("Chore does not exist.");
 
         const latestChore = { id: choreSnap.id, ...choreSnap.data() } as Chore;
-        if (latestChore.status !== "submitted") {
+        if (latestChore.status !== (late ? "missed" : "submitted")) {
           throw new Error("This chore has already been decided.");
         }
         if (latestChore.familyCode !== profile.familyCode) {
@@ -115,13 +121,15 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
         const newPoints = currentPoints + awardedPoints;
 
         transaction.update(memberRef, { points: newPoints });
-        transaction.update(choreRef, { status: "approved", completedAt: serverTimestamp() });
+        transaction.update(choreRef, late
+          ? { status: "approved", completedAt: serverTimestamp(), lateCredit: true }
+          : { status: "approved", completedAt: serverTimestamp() });
         transaction.set(logRef, {
           familyCode: childMember.familyCode,
           memberUid: childMember.uid,
           memberName: childMember.displayName,
           pointsDelta: awardedPoints,
-          note: `Chore approved: ${latestChore.title}`,
+          note: late ? `Done late: ${latestChore.title}` : `Chore approved: ${latestChore.title}`,
           createdAt: serverTimestamp(),
           createdByUid: profile.uid,
           createdByName: profile.displayName,
@@ -135,7 +143,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       // Points are already saved at this point, so a failure here must not
       // surface as "Approve failed". Log it and continue with no bonus.
       let consistencyBonus = 0;
-      if (!chore.isBounty && chore.required !== false) {
+      if (!late && !chore.isBounty && chore.required !== false) {
         try {
           consistencyBonus = await recordConsistencyDay(approval.member.uid);
         } catch (consistencyError) {

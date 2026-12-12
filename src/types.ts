@@ -1,6 +1,10 @@
 export type Role = "parent" | "child";
 
-export type ChoreStatus = "pending" | "in_progress" | "submitted" | "redo" | "approved";
+/**
+ * "missed": a repeating schedule's copy the kid never turned in before the next
+ * copy's day started. It leaves the kid's screens; parents see it for a week.
+ */
+export type ChoreStatus = "pending" | "in_progress" | "submitted" | "redo" | "approved" | "missed";
 
 export type RepeatInterval = "none" | "daily" | "weekly" | "monthly";
 
@@ -126,6 +130,10 @@ export type Chore = {
   templateId?: string | null;
   scheduledDate?: string | null;
   required?: boolean;
+  /** When the server marked a scheduled chore missed. */
+  missedAt?: any;
+  /** True when a parent gave credit for a missed chore after the fact. */
+  lateCredit?: boolean;
 };
 
 export type ChoreTemplate = {

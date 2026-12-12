@@ -172,7 +172,11 @@ export const resumeSchedule = (template: ChoreTemplate, profile: Profile) =>
       assignedTo: template.assignedTo,
       assignedToUid: template.assignedToUid || null,
       isBounty: template.isBounty === true,
-      schedule: template.schedule,
+      // Dates are worked out on this device, so save this device's zone with them.
+      schedule: {
+        ...template.schedule,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || template.schedule.timezone,
+      },
     },
     profile
   );

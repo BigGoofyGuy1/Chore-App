@@ -94,6 +94,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
   const [editingTemplate, setEditingTemplate] = useState<ChoreTemplate | null>(null);
   const [busyTemplateId, setBusyTemplateId] = useState<string | null>(null);
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<ScrollView>(null);
   const formY = useRef(0);
 
@@ -107,6 +108,45 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
   );
   const namedTemplates = useMemo(() => templates.filter((template) => template.title?.trim()), [templates]);
   const schedules = useMemo(() => namedTemplates.filter(isRepeatingSchedule), [namedTemplates]);
+  // Schedules nested under the person they're for: kids first, then parents, then bounties.
+  const scheduleGroups = useMemo(() => {
+    const order = [...children, ...parents];
+    const groups = new Map<string, { key: string; uid: string | null; name: string; isBounty: boolean; items: ChoreTemplate[] }>();
+    schedules.forEach((template) => {
+      const isBountyGroup = template.isBounty === true || !template.assignedToUid;
+      const key = isBountyGroup ? 'BOUNTY' : template.assignedToUid!;
+      const member = isBountyGroup ? null : familyMembers.find((item) => item.uid === key);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          uid: isBountyGroup ? null : key,
+          name: isBountyGroup ? 'Bounties' : member?.displayName?.trim() || template.assignedTo || 'Someone',
+          isBounty: isBountyGroup,
+          items: [],
+        });
+      }
+      groups.get(key)!.items.push(template);
+    });
+    const rank = (key: string) => {
+      if (key === 'BOUNTY') return order.length + 1;
+      const index = order.findIndex((member) => member.uid === key);
+      return index === -1 ? order.length : index;
+    };
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        items: [...group.items].sort(
+          (a, b) => Number(!a.active) - Number(!b.active) || a.title.localeCompare(b.title, 'en')
+        ),
+      }))
+      .sort((a, b) => rank(a.key) - rank(b.key) || a.name.localeCompare(b.name, 'en'));
+  }, [schedules, children, parents, familyMembers]);
+  // A short list starts open; a long one starts folded so each person is one line.
+  const groupsStartOpen = schedules.length <= 4;
+  const isGroupOpen = (key: string) =>
+    openGroups[key] ?? (groupsStartOpen || scheduleGroups.some((group) => group.key === key && group.items.some((item) => item.id === editingTemplate?.id || item.id === busyTemplateId)));
+  const toggleGroup = (key: string) => setOpenGroups((current) => ({ ...current, [key]: !isGroupOpen(key) }));
+
   const oneTimeTemplates = useMemo(
     () => namedTemplates.filter((template) => !isRepeatingSchedule(template)),
     [namedTemplates]
@@ -414,7 +454,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       {schedules.length || scheduleNotice ? (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Repeating schedules</Text>
-          <Text style={styles.helperText}>Pause a schedule to stop new chores for a while, or edit its days and details.</Text>
+          <Text style={styles.helperText}>Tap a name to see their schedules. Each one can be edited, paused or deleted.</Text>
           {scheduleNotice ? (
             <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
               <Ionicons name="checkmark-circle" size={18} color={colors.done} />
@@ -424,64 +464,86 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
               </TouchableOpacity>
             </View>
           ) : null}
-          {schedules.map((template) => {
-            const paused = !template.active;
-            const busy = busyTemplateId === template.id;
-            const editing = editingTemplate?.id === template.id;
+          {scheduleGroups.map((group) => {
+            const open = isGroupOpen(group.key);
+            const pausedCount = group.items.filter((item) => !item.active).length;
             return (
-              <View key={template.id} style={[styles.scheduleRow, editing && styles.scheduleRowEditing]}>
-                <View style={styles.scheduleHeader}>
-                  <View style={[styles.templateIcon, template.isBounty && styles.templateIconBounty, paused && styles.templateIconPaused]}>
-                    <Ionicons
-                      name={paused ? 'pause' : 'repeat'}
-                      size={18}
-                      color={paused ? colors.inkMuted : template.isBounty ? colors.bountyInk : colors.primaryDark}
-                    />
-                  </View>
-                  <View style={styles.templateCopy}>
-                    <View style={styles.scheduleTitleRow}>
-                      <Text style={[styles.templateTitle, paused && styles.templateTitlePaused]} numberOfLines={1}>{template.title}</Text>
-                      {paused ? <Text style={styles.pausedPill}>Paused</Text> : null}
+              <View key={group.key} style={styles.group}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  accessibilityLabel={`${group.name}, ${group.items.length} schedule${group.items.length === 1 ? '' : 's'}`}
+                  style={styles.groupHeader}
+                  onPress={() => toggleGroup(group.key)}
+                >
+                  {group.isBounty ? (
+                    <View style={styles.bountyAvatar}>
+                      <Ionicons name="trophy" size={16} color={colors.bounty} />
                     </View>
-                    <Text style={styles.templateMeta}>{formatSchedule(template.schedule)}</Text>
+                  ) : (
+                    <Avatar uid={group.uid} name={group.name} size={34} />
+                  )}
+                  <View style={styles.templateCopy}>
+                    <Text style={styles.groupName}>{group.name}</Text>
                     <Text style={styles.templateMeta}>
-                      {template.isBounty ? 'Bounty · anyone' : template.assignedTo} · {template.points} pts
+                      {group.items.length} schedule{group.items.length === 1 ? '' : 's'}
+                      {pausedCount ? ` · ${pausedCount} paused` : ''}
                     </Text>
                   </View>
-                  {busy ? <ActivityIndicator color={colors.primary} /> : null}
-                </View>
-                <View style={styles.scheduleActions}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${template.title}`}
-                    disabled={busy}
-                    style={styles.actionChip}
-                    onPress={() => startEdit(template)}
-                  >
-                    <Ionicons name="create-outline" size={16} color={colors.primaryDark} />
-                    <Text style={styles.actionChipText}>Edit</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`${paused ? 'Resume' : 'Pause'} ${template.title}`}
-                    disabled={busy}
-                    style={styles.actionChip}
-                    onPress={() => (paused ? resume(template) : pause(template))}
-                  >
-                    <Ionicons name={paused ? 'play' : 'pause'} size={16} color={colors.primaryDark} />
-                    <Text style={styles.actionChipText}>{paused ? 'Resume' : 'Pause'}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${template.title}`}
-                    disabled={busy}
-                    style={[styles.actionChip, styles.actionChipDanger]}
-                    onPress={() => remove(template)}
-                  >
-                    <Ionicons name="trash-outline" size={16} color={colors.redo} />
-                    <Text style={[styles.actionChipText, styles.actionChipDangerText]}>Delete</Text>
-                  </TouchableOpacity>
-                </View>
+                  <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={colors.inkMuted} />
+                </TouchableOpacity>
+                {open ? group.items.map((template) => {
+                  const paused = !template.active;
+                  const busy = busyTemplateId === template.id;
+                  const editing = editingTemplate?.id === template.id;
+                  return (
+                    <View key={template.id} style={[styles.scheduleRow, editing && styles.scheduleRowEditing]}>
+                      <View style={styles.templateCopy}>
+                        <View style={styles.scheduleTitleRow}>
+                          <Text style={[styles.templateTitle, styles.scheduleTitle, paused && styles.templateTitlePaused]} numberOfLines={2}>
+                            {template.title}
+                          </Text>
+                          {paused ? <Text style={styles.pausedPill}>Paused</Text> : null}
+                        </View>
+                        <Text style={styles.templateMeta}>{formatSchedule(template.schedule)}</Text>
+                        <View style={styles.rowPoints}>
+                          <Ionicons name="star" size={12} color={colors.points} />
+                          <Text style={styles.rowPointsText}>{template.points} pts</Text>
+                        </View>
+                      </View>
+                      {busy ? (
+                        <ActivityIndicator color={colors.primary} style={styles.rowSpinner} />
+                      ) : (
+                        <View style={styles.scheduleActions}>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit ${template.title}`}
+                            style={styles.actionIcon}
+                            onPress={() => startEdit(template)}
+                          >
+                            <Ionicons name="create-outline" size={18} color={colors.primaryDark} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`${paused ? 'Resume' : 'Pause'} ${template.title}`}
+                            style={styles.actionIcon}
+                            onPress={() => (paused ? resume(template) : pause(template))}
+                          >
+                            <Ionicons name={paused ? 'play' : 'pause'} size={18} color={colors.primaryDark} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${template.title}`}
+                            style={[styles.actionIcon, styles.actionIconDanger]}
+                            onPress={() => remove(template)}
+                          >
+                            <Ionicons name="trash-outline" size={18} color={colors.redo} />
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                }) : null}
               </View>
             );
           })}
@@ -795,7 +857,9 @@ const styles = StyleSheet.create({
   bountyChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignContent: 'center',
     flexWrap: 'wrap',
+    paddingVertical: 8,
     gap: 8,
     minHeight: 48,
     paddingHorizontal: 14,
@@ -839,18 +903,22 @@ const styles = StyleSheet.create({
   templateRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 8, marginHorizontal: -8, marginTop: 6, borderRadius: 14, minHeight: 56 },
   templateMain: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
-  templateIconPaused: { backgroundColor: colors.track },
   templateTitlePaused: { color: colors.inkMuted },
-  scheduleRow: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },
-  scheduleRowEditing: { backgroundColor: colors.primarySoft, borderRadius: 14, borderTopWidth: 0, padding: 10, marginHorizontal: -10 },
-  scheduleHeader: { flexDirection: 'row', alignItems: 'center' },
-  scheduleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  group: { marginTop: 12, borderRadius: radii.md, backgroundColor: colors.ground, paddingHorizontal: 12, paddingBottom: 4 },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56 },
+  groupName: { fontFamily: fonts.displayBold, fontSize: 17, color: colors.ink },
+  bountyAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.bountySoft, alignItems: 'center', justifyContent: 'center' },
+  scheduleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface, borderRadius: 14, paddingVertical: 10, paddingLeft: 12, paddingRight: 6, marginBottom: 8 },
+  scheduleRowEditing: { borderWidth: 2, borderColor: colors.primary },
+  scheduleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  scheduleTitle: { flexShrink: 1 },
   pausedPill: { fontFamily: fonts.bodyHeavy, fontSize: 11, color: colors.inkMuted, backgroundColor: colors.track, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
-  scheduleActions: { flexDirection: 'row', gap: 8, marginTop: 10, marginLeft: 50 },
-  actionChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.primarySoft },
-  actionChipText: { fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.primaryDark },
-  actionChipDanger: { backgroundColor: colors.redoSoft },
-  actionChipDangerText: { color: colors.redo },
+  scheduleActions: { flexDirection: 'row', gap: 4 },
+  rowPoints: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  rowPointsText: { fontFamily: fonts.bodyHeavy, fontSize: 12, color: colors.pointsInk },
+  actionIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
+  actionIconDanger: { backgroundColor: colors.redoSoft },
+  rowSpinner: { width: 122 },
   noticeBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingLeft: 12, borderRadius: 14, backgroundColor: colors.doneSoft },
   noticeText: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 13, color: colors.ink, paddingVertical: 10 },
   noticeClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },

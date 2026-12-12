@@ -1,10 +1,28 @@
-import { FamilyReminderSettings, FamilySettings } from '../types';
+import { ExtraChoreSettings, FamilyReminderSettings, FamilySettings } from '../types';
 
 export const DEFAULT_REMINDER_SETTINGS: FamilyReminderSettings = {
   morningReminderHour: 7,
   morningReminderMinute: 0,
   finalReminderLeadMinutes: 60,
 };
+
+export const DEFAULT_EXTRA_DAILY_LIMIT = 3;
+export const EXTRA_DAILY_LIMIT_OPTIONS = [1, 2, 3, 5, 10];
+
+export const normalizeExtraChoreSettings = (
+  raw?: Partial<ExtraChoreSettings> | null
+): ExtraChoreSettings => {
+  const limit = Math.round(Number(raw?.dailyLimit));
+  return {
+    dailyLimit: Number.isFinite(limit) && limit >= 1 ? Math.min(limit, 10) : DEFAULT_EXTRA_DAILY_LIMIT,
+    disabledUids: Array.isArray(raw?.disabledUids)
+      ? raw.disabledUids.filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
+      : [],
+  };
+};
+
+export const extrasAllowedFor = (settings: ExtraChoreSettings | undefined, uid: string) =>
+  !normalizeExtraChoreSettings(settings).disabledUids.includes(uid);
 
 export const REMINDER_LEAD_OPTIONS = [15, 30, 60, 120, 180, 720, 1440];
 
@@ -44,6 +62,7 @@ export const buildFamilySettings = (
   familyCode,
   ownerUid: data?.ownerUid ?? null,
   reminderSettings: normalizeReminderSettings(data?.reminderSettings),
+  extraChores: normalizeExtraChoreSettings(data?.extraChores),
   updatedAt: data?.updatedAt,
   updatedByUid: data?.updatedByUid ?? null,
   updatedByName: data?.updatedByName ?? null,

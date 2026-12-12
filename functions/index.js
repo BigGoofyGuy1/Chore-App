@@ -5,6 +5,12 @@ const { getMessaging } = require("firebase-admin/messaging");
 const { getAuth } = require("firebase-admin/auth");
 const crypto = require("crypto");
 const { findMissedScheduleCopies, MISSABLE_STATUSES } = require("./missedChores");
+const {
+  normalizeExtraChoreSettings,
+  buildExtraChoreOptions,
+  parseExtraChoreRequest,
+  resolveTimeZone,
+} = require("./extraChores");
 
 initializeApp();
 
@@ -1330,8 +1336,10 @@ const notifyChoreSubmittedHandler = async (data, context) => {
   const parentDocs = await getFamilyMemberDocs(member.familyCode, "parent");
   const recipients = (await loadPushRecipients(parentDocs)).map((recipient) => ({
     ...recipient,
-    title: "Chore Submitted! 📸",
-    body: member.displayName + " finished " + chore.title + ". Review it now!",
+    title: chore.isExtra === true ? "Extra Chore! ⭐" : "Chore Submitted! 📸",
+    body: chore.isExtra === true
+      ? member.displayName + " did an extra chore: " + chore.title + ". Review it now!"
+      : member.displayName + " finished " + chore.title + ". Review it now!",
     data: { type: "chore-submitted", choreId },
   }));
 
@@ -1380,10 +1388,10 @@ const notifyChoreDecisionHandler = async (data, context) => {
 
   const [choreId] = normalizeChoreIds([data?.choreId]);
   const { parent, chore } = await requireParentChore(context.auth.uid, choreId);
-  if (chore.status !== "approved" && chore.status !== "redo") {
+  if (chore.status !== "approved" && chore.status !== "redo" && chore.status !== "declined") {
     throw new functions.https.HttpsError(
       "failed-precondition",
-      "Only approved or redo chores can send decision notifications."
+      "Only approved, redo, or declined chores can send decision notifications."
     );
   }
 
@@ -1394,17 +1402,21 @@ const notifyChoreDecisionHandler = async (data, context) => {
     Math.max(0, Number(data?.consistencyBonus) || 0)
   );
   const isApproved = chore.status === "approved";
+  const isDeclined = chore.status === "declined";
+  const type = isApproved ? "chore-approved" : isDeclined ? "chore-declined" : "chore-redo";
   const recipients = (await loadPushRecipients(targetDocs)).map((recipient) => ({
     ...recipient,
-    title: isApproved ? "Chore Approved! ✅" : "Chore Needs Another Try",
+    title: isApproved ? "Chore Approved! ✅" : isDeclined ? "Extra Chore Not Approved" : "Chore Needs Another Try",
     body: isApproved
       ? chore.title + " was approved. You earned " + (Number(chore.points) || 0) + " points" +
         (consistencyBonus ? " plus a " + consistencyBonus + "-point consistency bonus!" : "!")
-      : chore.title + ": " + (normalizeName(chore.feedback) || "Please check the chore and try again."),
-    data: { type: isApproved ? "chore-approved" : "chore-redo", choreId },
+      : isDeclined
+        ? chore.title + ": " + (normalizeName(chore.feedback) || "A parent didn't approve this one.")
+        : chore.title + ": " + (normalizeName(chore.feedback) || "Please check the chore and try again."),
+    data: { type, choreId },
   }));
 
-  return sendPushNotifications(recipients, isApproved ? "chore-approved" : "chore-redo");
+  return sendPushNotifications(recipients, type);
 };
 
 const notifyChoreAssignedHandler = async (data, context) => {
@@ -1503,6 +1515,154 @@ const sendChoreRemindersHandler = async (data, context) => {
 
   return sendPushNotifications(recipients, "chore-reminder");
 };
+
+// ---- Extra chores ---------------------------------------------------------
+// A kid asks for credit for a chore nobody assigned. Kids can't create chores
+// through the rules, so this callable makes the chore: it reads points from the
+// template (never from the kid), enforces the per-kid switch and daily limit,
+// and files it as "submitted" so a parent approves or declines it.
+
+async function requireChildMember(uid) {
+  const member = await getMember(uid);
+  if (!member || member.role !== "child" || !member.familyCode) {
+    throw new functions.https.HttpsError("permission-denied", "Only kids can turn in extra chores.");
+  }
+  return member;
+}
+
+async function loadExtraChoreSettings(familyCode) {
+  const familySnap = await db.collection("families").doc(familyCode).get();
+  return normalizeExtraChoreSettings(familySnap.exists ? familySnap.data()?.extraChores : null);
+}
+
+// The daily limit's "day" must not come from the kid's phone, or switching
+// time zones would reset it. Use the time zone a parent's schedules were saved
+// with (set from the parent's phone), else the app default.
+function familyTimeZoneFromTemplates(templateDocs) {
+  for (const docSnap of templateDocs) {
+    const zone = resolveTimeZone(docSnap.data()?.schedule?.timezone, null);
+    if (zone) return zone;
+  }
+  return DEFAULT_TIMEZONE;
+}
+
+function extrasTodayQuery(familyCode, uid, dayKey) {
+  return db
+    .collection("chores")
+    .where("familyCode", "==", familyCode)
+    .where("assignedToUid", "==", uid)
+    .where("extraDateKey", "==", dayKey);
+}
+
+const getExtraChoreOptionsHandler = async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+  const member = await requireChildMember(context.auth.uid);
+  const settings = await loadExtraChoreSettings(member.familyCode);
+  const allowed = !settings.disabledUids.includes(context.auth.uid);
+  const templatesSnap = await db.collection("choreTemplates").where("familyCode", "==", member.familyCode).get();
+  const dayKey = templateDateKey(new Date(), familyTimeZoneFromTemplates(templatesSnap.docs));
+  const todaySnap = await extrasTodayQuery(member.familyCode, context.auth.uid, dayKey).get();
+
+  return {
+    allowed,
+    dailyLimit: settings.dailyLimit,
+    usedToday: todaySnap.size,
+    options: allowed
+      ? buildExtraChoreOptions(templatesSnap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })))
+      : [],
+  };
+};
+
+const submitExtraChoreHandler = async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+  const uid = context.auth.uid;
+  const member = await requireChildMember(uid);
+
+  let request;
+  try {
+    request = parseExtraChoreRequest(data);
+  } catch (error) {
+    throw new functions.https.HttpsError("invalid-argument", error.message);
+  }
+
+  const settings = await loadExtraChoreSettings(member.familyCode);
+  if (settings.disabledUids.includes(uid)) {
+    throw new functions.https.HttpsError("permission-denied", "Extra chores are turned off for you.");
+  }
+
+  let title = request.title;
+  let points = 0;
+  let templateId = null;
+  if (request.templateId) {
+    const templateSnap = await db.collection("choreTemplates").doc(request.templateId).get();
+    const template = templateSnap.exists ? templateSnap.data() : null;
+    if (!template || template.familyCode !== member.familyCode) {
+      throw new functions.https.HttpsError("not-found", "That chore isn't in your family's list anymore.");
+    }
+    title = normalizeName(template.title).slice(0, 120);
+    points = Math.max(0, Math.round(Number(template.points) || 0));
+    templateId = templateSnap.id;
+  }
+
+  const familyTemplatesSnap = await db
+    .collection("choreTemplates")
+    .where("familyCode", "==", member.familyCode)
+    .limit(50)
+    .get();
+  const dayKey = templateDateKey(new Date(), familyTimeZoneFromTemplates(familyTemplatesSnap.docs));
+  const choreRef = db.collection("chores").doc();
+
+  // The count and the write share a transaction so two quick taps can't both
+  // squeeze past the daily limit.
+  await db.runTransaction(async (transaction) => {
+    const todaySnap = await transaction.get(extrasTodayQuery(member.familyCode, uid, dayKey));
+    if (todaySnap.size >= settings.dailyLimit) {
+      throw new functions.https.HttpsError(
+        "resource-exhausted",
+        `You've turned in ${settings.dailyLimit} extra ${settings.dailyLimit === 1 ? "chore" : "chores"} today. Try again tomorrow!`
+      );
+    }
+    transaction.set(choreRef, {
+      title,
+      description: request.note || "",
+      familyCode: member.familyCode,
+      assignedTo: member.displayName,
+      assignedToUid: uid,
+      isBounty: false,
+      required: false,
+      isExtra: true,
+      extraSource: templateId ? "template" : "custom",
+      extraTemplateId: templateId,
+      extraDateKey: dayKey,
+      status: "submitted",
+      points,
+      photoUrls: [],
+      steps: [],
+      repeat: "none",
+      dueAt: null,
+      templateId: null,
+      scheduledDate: null,
+      completedBy: member.displayName,
+      completedByUid: uid,
+      completedAt: FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
+      createdByUid: uid,
+      archived: false,
+      archivedAt: null,
+    });
+  });
+
+  return { choreId: choreRef.id, title, points, needsPoints: !templateId };
+};
+
+exports.getExtraChoreOptions = functions.https.onCall(getExtraChoreOptionsHandler);
+exports.getExtraChoreOptionsApi = publicOnCall(getExtraChoreOptionsHandler);
+exports.submitExtraChore = functions.https.onCall(submitExtraChoreHandler);
+exports.submitExtraChoreApi = publicOnCall(submitExtraChoreHandler);
 
 exports.notifyChoreSubmitted = functions.https.onCall(notifyChoreSubmittedHandler);
 exports.notifyChoreSubmittedApi = publicOnCall(notifyChoreSubmittedHandler);
@@ -1737,6 +1897,35 @@ exports.materializeChoreTemplates = functions.pubsub
 // pointsLogs and is untouched; archived chores remain in Firestore.
 const APPROVED_CHORE_ARCHIVE_AFTER_DAYS = 2;
 
+// Declined extra chores stay on the kid's Today list for the rest of the day
+// ("Not this time"), then get archived like approved ones.
+async function archiveDeclinedExtraChores() {
+  const cutoffMillis = Date.now() - APPROVED_CHORE_ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  const snap = await db
+    .collection("chores")
+    .where("status", "==", "declined")
+    .where("archivedAt", "==", null)
+    .get();
+
+  const stale = snap.docs.filter((docSnap) => {
+    const declinedAt = docSnap.data()?.declinedAt;
+    const declinedMillis = declinedAt?.toMillis ? declinedAt.toMillis() : null;
+    return declinedMillis === null || declinedMillis < cutoffMillis;
+  });
+
+  const chunkSize = 400;
+  for (let i = 0; i < stale.length; i += chunkSize) {
+    const batch = db.batch();
+    stale.slice(i, i + chunkSize).forEach((docSnap) => {
+      batch.update(docSnap.ref, { archivedAt: FieldValue.serverTimestamp(), archived: true });
+    });
+    await batch.commit();
+  }
+
+  console.log(`Archived ${stale.length} declined extra chores.`);
+  return null;
+}
+
 async function archiveApprovedOneOffChores() {
   const cutoffMillis = Date.now() - APPROVED_CHORE_ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
   const snap = await db
@@ -1805,6 +1994,7 @@ exports.archiveApprovedChores = functions.pubsub
   .onRun(async () => {
     await archiveApprovedOneOffChores();
     await archiveOldMissedChores();
+    await archiveDeclinedExtraChores();
     return null;
   });
 

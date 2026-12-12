@@ -8,7 +8,8 @@ import { db, storage } from '../firebase';
 import { Chore, Profile } from '../types';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import { namesMatch } from '../utils/nameMatch';
-import { buildWeeklyConsistency, dateKey } from '../utils/schedule';
+import { addConsistencyDay } from '../utils/schedule';
+import { toDate } from '../utils/date';
 import { notifyChoreDecision, notifyChoreSubmitted } from '../utils/callableFunctions';
 import { snapshotExists } from '../utils/firestoreSnapshot';
 
@@ -20,7 +21,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
   const [uploading, setUploading] = useState(false);
   const [decidingChoreId, setDecidingChoreId] = useState<string | null>(null);
 
-  const recordConsistencyDay = async (memberUid: string) => {
+  const recordConsistencyDay = async (memberUid: string, doneAt: Date | null) => {
     if (!profile) return 0;
 
     return runTransaction(db, async (transaction) => {
@@ -29,39 +30,33 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       if (!snapshotExists(memberSnap)) throw new Error("Member does not exist.");
 
       const member = { uid: memberSnap.id, ...memberSnap.data() } as Profile;
-      const now = new Date();
-      const current = buildWeeklyConsistency(member.weeklyConsistency, now);
-      const completedDays = Array.from(new Set([...current.completedDays, dateKey(now)])).sort();
-      const earnedBonus = !current.bonusAwarded && completedDays.length >= current.goalDays;
-      const nextConsistency = {
-        ...current,
-        completedDays,
-        bonusAwarded: current.bonusAwarded || earnedBonus,
-      };
+      const result = addConsistencyDay(member.weeklyConsistency, doneAt);
+      if (!result) return 0;
+      const { next: nextConsistency, earnedBonus } = result;
 
       if (earnedBonus) {
         const bonusLogRef = doc(
           collection(db, "pointsLogs"),
-          `weekly_consistency_${memberUid}_${current.weekKey}`
+          `weekly_consistency_${memberUid}_${nextConsistency.weekKey}`
         );
         const bonusLogSnap = await transaction.get(bonusLogRef);
         if (!snapshotExists(bonusLogSnap)) {
           transaction.update(memberRef, {
             weeklyConsistency: nextConsistency,
-            points: (member.points || 0) + current.bonusPoints,
+            points: (member.points || 0) + nextConsistency.bonusPoints,
           });
           transaction.set(bonusLogRef, {
             familyCode: member.familyCode,
             memberUid: member.uid,
             memberName: member.displayName,
-            pointsDelta: current.bonusPoints,
-            note: `Weekly consistency bonus: ${completedDays.length} chore days`,
+            pointsDelta: nextConsistency.bonusPoints,
+            note: `Weekly consistency bonus: ${nextConsistency.completedDays.length} chore days`,
             createdAt: serverTimestamp(),
             createdByUid: profile.uid,
             createdByName: profile.displayName,
             source: "weekly_consistency_bonus",
           });
-          return current.bonusPoints;
+          return nextConsistency.bonusPoints;
         }
       }
 
@@ -137,7 +132,14 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
           choreId: latestChore.id,
         });
 
-        return { member: childMember, points: awardedPoints, title: latestChore.title };
+        return {
+          member: childMember,
+          points: awardedPoints,
+          title: latestChore.title,
+          // completedAt holds the kid's submit time until we overwrite it
+          // with the approval time above, so grab it for the streak.
+          submittedAt: toDate(latestChore.completedAt),
+        };
       });
 
       // Points are already saved at this point, so a failure here must not
@@ -145,7 +147,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       let consistencyBonus = 0;
       if (!late && !chore.isBounty && chore.required !== false) {
         try {
-          consistencyBonus = await recordConsistencyDay(approval.member.uid);
+          consistencyBonus = await recordConsistencyDay(approval.member.uid, approval.submittedAt);
         } catch (consistencyError) {
           console.warn("Consistency bonus update failed:", consistencyError);
         }

@@ -53,6 +53,36 @@ export const buildWeeklyConsistency = (
   };
 };
 
+/**
+ * Add the day a chore was done (submitted) to the kid's weekly streak.
+ *
+ * The streak is about when the kid did the work, not when a parent got
+ * around to approving it, so approving a whole week on Sunday still counts
+ * each day it was turned in. A submission from a week before the one already
+ * stored (Sunday work approved after other Monday approvals) can't be
+ * credited because only one week is kept, so it returns null.
+ */
+export const addConsistencyDay = (
+  current: WeeklyConsistency | undefined,
+  doneAt: Date | null,
+  now: Date = new Date()
+): { next: WeeklyConsistency; earnedBonus: boolean } | null => {
+  // Fall back to "now" when the submit time is missing, and never let a
+  // skewed clock credit a future day.
+  const day = doneAt && doneAt.getTime() <= now.getTime() ? doneAt : now;
+  const dayWeekKey = weekKey(day);
+
+  if (current?.weekKey && current.weekKey > dayWeekKey) return null;
+
+  const base = buildWeeklyConsistency(current, day);
+  const completedDays = Array.from(new Set([...base.completedDays, dateKey(day)])).sort();
+  const earnedBonus = !base.bonusAwarded && completedDays.length >= base.goalDays;
+  return {
+    next: { ...base, completedDays, bonusAwarded: base.bonusAwarded || earnedBonus },
+    earnedBonus,
+  };
+};
+
 export const nextScheduledDate = (
   schedule: ChoreSchedule,
   from: Date = new Date(),

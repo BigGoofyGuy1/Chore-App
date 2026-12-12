@@ -123,11 +123,23 @@ async function materializeActiveChoreTemplates() {
       if (!dueAt) {
         dueAt = nextTemplateDueAt(template.schedule, new Date(now.getTime() - 60 * 1000));
       }
-      let generated = 0;
-
-      while (dueAt && dueAt.getTime() <= horizon.getTime() && generated < 14) {
+      const pending = [];
+      while (dueAt && dueAt.getTime() <= horizon.getTime() && pending.length < 14) {
         const scheduledDate = templateDateKey(dueAt, template.schedule?.timezone);
-        const occurrenceRef = db.collection("chores").doc(`${freshSnap.id}_${scheduledDate}`);
+        pending.push({
+          dueAt,
+          scheduledDate,
+          ref: db.collection("chores").doc(`${freshSnap.id}_${scheduledDate}`),
+        });
+        dueAt = nextTemplateDueAt(template.schedule, dueAt);
+      }
+
+      // A parent editing or resuming a schedule in the app can already have made
+      // one of these days' chores; skip those instead of failing the whole run.
+      const existing = pending.length ? await tx.getAll(...pending.map((item) => item.ref)) : [];
+
+      pending.forEach(({ dueAt: occurrenceDueAt, scheduledDate, ref: occurrenceRef }, index) => {
+        if (existing[index]?.exists) return;
         tx.create(occurrenceRef, {
           title: template.title || "",
           description: template.description || "",
@@ -138,7 +150,7 @@ async function materializeActiveChoreTemplates() {
           status: "pending",
           createdAt: FieldValue.serverTimestamp(),
           repeat: "none",
-          dueAt: Timestamp.fromDate(dueAt),
+          dueAt: Timestamp.fromDate(occurrenceDueAt),
           steps: normalizeSteps(template.steps),
           photoUrls: [],
           completedBy: null,
@@ -152,12 +164,10 @@ async function materializeActiveChoreTemplates() {
           templateId: freshSnap.id,
           scheduledDate,
           assignNotifyAt: Timestamp.fromDate(
-            scheduledChoreNotifyAt(dueAt, dueAt, template.schedule?.timezone)
+            scheduledChoreNotifyAt(occurrenceDueAt, occurrenceDueAt, template.schedule?.timezone)
           ),
         });
-        dueAt = nextTemplateDueAt(template.schedule, dueAt);
-        generated += 1;
-      }
+      });
 
       if (dueAt) {
         tx.update(freshSnap.ref, {

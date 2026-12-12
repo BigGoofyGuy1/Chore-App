@@ -84,6 +84,12 @@ describe('Missed this week', () => {
     expect(list.map((chore) => chore.id)).toEqual(['a', 'c']);
   });
 
+  it('keeps a weekly chore for a week after it was marked missed', () => {
+    const weekly = missedChore('w', '2026-12-03', { missedAt: { toDate: () => new Date(2026, 11, 10, 0, 30) } });
+    const longAgo = missedChore('x', '2026-11-26', { missedAt: { toDate: () => new Date(2026, 11, 3, 0, 30) } });
+    expect(missedThisWeek([weekly, longAgo], now).map((chore) => chore.id)).toEqual(['w']);
+  });
+
   it('lets a parent give credit late', async () => {
     const onGiveLateCredit = jest.fn().mockResolvedValue(undefined);
     const today = new Date();

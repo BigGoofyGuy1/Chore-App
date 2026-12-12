@@ -58,7 +58,13 @@ const missedDay = (chore: Chore): Date | null => {
   return toDate(chore.dueAt);
 };
 
-/** Missed chores from the last week, newest first. Unclaimed bounties weren't anyone's to miss. */
+/**
+ * When the chore was marked missed. A weekly chore is only marked missed when
+ * the next week's copy starts, so the week counts from here, not from its day.
+ */
+const markedMissedAt = (chore: Chore): Date | null => toDate(chore.missedAt) || missedDay(chore);
+
+/** Chores marked missed in the last week, newest first. Unclaimed bounties weren't anyone's to miss. */
 export const missedThisWeek = (missedChores: Chore[], now: Date = new Date()) => {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -67,8 +73,10 @@ export const missedThisWeek = (missedChores: Chore[], now: Date = new Date()) =>
   return missedChores
     .filter((chore) => !(chore.isBounty && !chore.assignedToUid))
     .filter((chore) => {
-      const day = missedDay(chore);
-      return !!day && localDateKey(day) >= startKey;
+      // A just-marked chore can arrive before its server timestamp resolves.
+      if (chore.missedAt && !toDate(chore.missedAt)) return true;
+      const markedAt = markedMissedAt(chore);
+      return !!markedAt && localDateKey(markedAt) >= startKey;
     })
     .sort((left, right) => (missedDay(right)?.getTime() ?? 0) - (missedDay(left)?.getTime() ?? 0));
 };

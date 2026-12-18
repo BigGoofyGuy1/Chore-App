@@ -52,7 +52,7 @@ export function useFamilyData(profile: Profile | null) {
     waiters.forEach((resolve) => resolve());
   }, []);
 
-  /** Re-read family data. Resolves once fresh chores arrive (or after 8 seconds). */
+  /** Re-read family data. Resolves once chores arrive from the server (or after 8 seconds). */
   const refresh = useCallback(() => new Promise<void>((resolve) => {
     const timeout = setTimeout(finishRefresh, 8_000);
     refreshWaiters.current.push(() => {
@@ -125,7 +125,6 @@ export function useFamilyData(profile: Profile | null) {
     };
     const updateChoreBucket = (bucket: string, nextChores: Chore[]) => {
       choreBuckets.set(bucket, nextChores);
-      finishRefresh();
       const merged = new Map<string, Chore>();
       choreBuckets.forEach((items) => items.forEach((chore) => merged.set(chore.id, chore)));
       setChores(
@@ -137,15 +136,24 @@ export function useFamilyData(profile: Profile | null) {
       );
     };
     const subscribeToChores = (bucket: string, choresQuery: ReturnType<typeof query>) => {
+      // Metadata changes let a refresh tell a cached snapshot from the server's.
       choreUnsubscribes.push(onSnapshot(
         choresQuery,
-        (snap) => updateChoreBucket(
-          bucket,
-          snap.docs.map((item) => ({
-            id: item.id,
-            ...(item.data() as Omit<Chore, "id">),
-          }))
-        ),
+        { includeMetadataChanges: true },
+        (snap) => {
+          // A refresh ends on server data, not on the cached copy the
+          // restarted listener hands back first (the 8s timeout covers offline).
+          if (!snap.metadata?.fromCache) finishRefresh();
+          // Skip re-rendering when only the metadata changed.
+          if (choreBuckets.has(bucket) && snap.docChanges().length === 0) return;
+          updateChoreBucket(
+            bucket,
+            snap.docs.map((item) => ({
+              id: item.id,
+              ...(item.data() as Omit<Chore, "id">),
+            }))
+          );
+        },
         (listenerError) => reportListenerError(`Chores: ${bucket}`, listenerError)
       ));
     };

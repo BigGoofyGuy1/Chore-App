@@ -208,3 +208,33 @@ export const deleteSchedule = async (template: ChoreTemplate) => {
   await batch.commit();
   return upcoming.length;
 };
+
+/**
+ * Save a parent's edits to a one-time saved template. It stays a template:
+ * nothing is assigned and chores already made from it keep their old details.
+ * Only the default time changes on its schedule.
+ */
+export const updateTemplate = async (
+  template: ChoreTemplate,
+  details: ScheduleDetails,
+  profile: Profile
+) => {
+  const batch = writeBatch(db);
+  batch.update(doc(collection(db, 'choreTemplates'), template.id), {
+    title: details.title,
+    description: details.description,
+    points: details.points,
+    assignedTo: details.assignedTo,
+    assignedToUid: details.assignedToUid,
+    isBounty: details.isBounty,
+    required: !details.isBounty,
+    schedule: {
+      ...template.schedule,
+      hour: details.schedule.hour,
+      minute: details.schedule.minute,
+    },
+    updatedAt: serverTimestamp(),
+    updatedByUid: profile.uid,
+  });
+  await batch.commit();
+};

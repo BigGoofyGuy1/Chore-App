@@ -39,6 +39,7 @@ import {
   ScheduleDetails,
   startSchedule,
   updateSchedule,
+  updateTemplate,
 } from '../utils/choreScheduleActions';
 import { confirmAction, showNotice } from '../utils/notice';
 import { Avatar } from '../components/Avatar';
@@ -151,6 +152,9 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       .sort((a, b) => rank(a.key) - rank(b.key) || a.name.localeCompare(b.name, 'en'));
   }, [schedules, children, parents, familyMembers]);
   // A short list starts open; a long one starts folded so each person is one line.
+  // Editing a one-time saved template (not a repeating schedule): no date, no repeat switch.
+  const editingOneTime = editingTemplate ? !isRepeatingSchedule(editingTemplate) : false;
+
   const groupsStartOpen = schedules.length <= 4;
   const isGroupOpen = (key: string) =>
     openGroups[key] ?? (groupsStartOpen || scheduleGroups.some((group) => group.key === key && group.items.some((item) => item.id === editingTemplate?.id || item.id === busyTemplateId)));
@@ -217,7 +221,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
     const templateTime = new Date();
     templateTime.setHours(template.schedule.hour, template.schedule.minute, 0, 0);
     setTime(templateTime);
-    setScheduleMode('repeat');
+    setScheduleMode(isRepeatingSchedule(template) ? 'repeat' : 'once');
     setSaveAsTemplate(false);
     setSelectedTemplateId(null);
     setEditingTemplate(template);
@@ -330,6 +334,14 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         isBounty,
         schedule,
       };
+
+      if (editingTemplate && editingOneTime) {
+        await updateTemplate(editingTemplate, details, profile);
+        triggerHapticSuccess();
+        resetForm();
+        showNotice('Template Updated', `Saved changes to ${details.title}. Chores already assigned from it stay as they were.`);
+        return;
+      }
 
       // Editing a schedule, or turning a saved one-time template into a repeating one.
       const existingTemplate = editingTemplate
@@ -562,9 +574,9 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       {oneTimeTemplates.length ? (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Saved templates</Text>
-          <Text style={styles.helperText}>Tap a template to fill the form, then assign it once or set it to repeat.</Text>
+          <Text style={styles.helperText}>Tap a template to fill the form, then assign it once or set it to repeat. Tap the pencil to change a template.</Text>
           {oneTimeTemplates.map((template) => {
-            const active = selectedTemplateId === template.id;
+            const active = selectedTemplateId === template.id || editingTemplate?.id === template.id;
             return (
               <View key={template.id} style={[styles.templateRow, active && styles.templateRowActive]}>
                 <TouchableOpacity
@@ -586,6 +598,15 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
                 </TouchableOpacity>
                 <TouchableOpacity
                   accessibilityRole="button"
+                  accessibilityLabel={`Edit ${template.title}`}
+                  disabled={busyTemplateId === template.id}
+                  style={styles.iconButton}
+                  onPress={() => startEdit(template)}
+                >
+                  <Ionicons name="create-outline" size={18} color={colors.primaryDark} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
                   accessibilityLabel={`Delete ${template.title}`}
                   disabled={busyTemplateId === template.id}
                   style={styles.iconButton}
@@ -604,9 +625,9 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           <View style={styles.editingBanner}>
             <Ionicons name="create" size={16} color={colors.primaryDark} />
             <View style={styles.editingCopy}>
-              <Text style={styles.selectedTemplateText}>Editing schedule</Text>
+              <Text style={styles.selectedTemplateText}>{editingOneTime ? 'Editing template' : 'Editing schedule'}</Text>
               <Text style={styles.editingMeta} numberOfLines={1}>
-                {editingTemplate.title}{editingTemplate.active ? '' : ' · paused, stays paused'}
+                {editingTemplate.title}{!editingOneTime && !editingTemplate.active ? ' · paused, stays paused' : ''}
               </Text>
             </View>
             <TouchableOpacity accessibilityRole="button" onPress={resetForm} style={styles.clearTemplateButton}>
@@ -677,7 +698,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
           {parents.map(renderPersonChip)}
         </View>
 
-        <Text style={[styles.inputLabel, styles.inputLabelSpaced]}>Schedule</Text>
+        <Text style={[styles.inputLabel, styles.inputLabelSpaced]}>{editingOneTime ? 'Default time' : 'Schedule'}</Text>
         {editingTemplate ? null : (
           <View style={styles.segmentedRow}>
             {(['once', 'repeat'] as const).map((mode) => (
@@ -748,7 +769,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
               </Text>
             </View>
           </View>
-        ) : (
+        ) : editingOneTime ? null : (
           <TouchableOpacity accessibilityRole="button" style={styles.inputButton} onPress={() => setShowDatePicker(true)}>
             <Ionicons name="calendar-outline" size={20} color={colors.primaryDark} />
             <Text style={styles.inputButtonText}>{date.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}</Text>

@@ -36,6 +36,7 @@ import {
   pauseSchedule,
   resumeSchedule,
   updateSchedule,
+  updateTemplate,
 } from '../src/utils/choreScheduleActions';
 
 const ts = (date: Date) => ({ toDate: () => date });
@@ -186,5 +187,46 @@ describe('managing a repeating schedule', () => {
       { op: 'delete', path: `chores/T1_${key(tomorrow)}` },
       { op: 'delete', path: 'choreTemplates/T1' },
     ]);
+  });
+});
+
+describe('editing a saved one-time template', () => {
+  const oneTime: ChoreTemplate = {
+    ...template,
+    id: 'T2',
+    active: false,
+    schedule: { weekdays: [3], hour: 18, minute: 0, timezone: 'UTC' },
+  };
+
+  test('updates the details and time without assigning anything or starting a schedule', async () => {
+    await updateTemplate(
+      oneTime,
+      {
+        title: 'Load the dishwasher',
+        description: 'Rinse first',
+        points: 8,
+        assignedTo: 'Anyone',
+        assignedToUid: null,
+        isBounty: true,
+        schedule: { weekdays: [5], hour: 7, minute: 30, timezone: 'America/Chicago' },
+      },
+      parent
+    );
+    expect(mockOps).toHaveLength(1);
+    const update = mockOps[0];
+    expect(update.op).toBe('update');
+    expect(update.path).toBe('choreTemplates/T2');
+    expect(update.data).toMatchObject({
+      title: 'Load the dishwasher',
+      description: 'Rinse first',
+      points: 8,
+      assignedToUid: null,
+      isBounty: true,
+      required: false,
+      schedule: { weekdays: [3], hour: 7, minute: 30, timezone: 'UTC' },
+      updatedByUid: 'p1',
+    });
+    expect(update.data).not.toHaveProperty('active');
+    expect(update.data).not.toHaveProperty('nextDueAt');
   });
 });

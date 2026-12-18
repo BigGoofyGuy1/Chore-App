@@ -263,6 +263,16 @@ export const SchedulePlanner: React.FC<SchedulePlannerProps> = ({ profile, famil
 
   const renderDayEvents = (date: Date, showHeading = false) => {
     const dayEvents = occurrencesByDay.get(dateKey(date)) || [];
+    // In week view a free day is one short line, so the days with plans stand out.
+    if (showHeading && !dayEvents.length) {
+      return (
+        <View key={dateKey(date)} style={styles.emptyDayRow}>
+          <Text style={styles.emptyDayName}>{date.toLocaleDateString([], { weekday: 'long' })}</Text>
+          <Text style={styles.emptyDayDate}>{date.toLocaleDateString([], { month: 'short', day: 'numeric' })}</Text>
+          <Text style={styles.emptyDayText}>Free</Text>
+        </View>
+      );
+    }
     return (
       <View key={dateKey(date)} style={showHeading ? styles.daySection : undefined}>
         {showHeading ? (
@@ -405,6 +415,10 @@ const styles = StyleSheet.create({
   rangeTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 19, textAlign: 'center' },
   todayLink: { color: colors.primaryDark, fontSize: 12, fontFamily: fonts.bodyHeavy, textAlign: 'center', marginTop: 1 },
   daySection: { marginBottom: 16 },
+  emptyDayRow: { flexDirection: 'row', alignItems: 'baseline', paddingVertical: 8, marginBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
+  emptyDayName: { fontFamily: fonts.display, color: colors.inkMuted, fontSize: 16, marginRight: 8 },
+  emptyDayDate: { ...text.meta, fontSize: 13, flex: 1 },
+  emptyDayText: { ...text.meta, fontSize: 13, color: colors.inkFaint },
   dayHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 },
   dayHeadingName: { fontFamily: fonts.display, color: colors.ink, fontSize: 18 },
   dayHeadingDate: { ...text.meta, fontSize: 13 },

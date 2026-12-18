@@ -230,14 +230,6 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
         </View>
       </View>
 
-      <TodayPlannerCard
-        profile={profile}
-        routines={routines}
-        completions={routineCompletions}
-        calendarEvents={calendarEvents}
-        onOpenPlanner={onOpenPlanner}
-      />
-
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Today&apos;s {dailyTotal || 3}</Text>
         <Text style={styles.doneCount}>{dailyFinishedCount} of {dailyTotal || 0} done</Text>
@@ -289,6 +281,15 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
           {additionalRequired.map(renderChoreCard)}
         </View>
       ) : null}
+
+      {/* Chores come first; routines and events sit below them. */}
+      <TodayPlannerCard
+        profile={profile}
+        routines={routines}
+        completions={routineCompletions}
+        calendarEvents={calendarEvents}
+        onOpenPlanner={onOpenPlanner}
+      />
 
       {onOpenExtraChore || extrasToday.length ? (
         <View style={styles.extraSection}>

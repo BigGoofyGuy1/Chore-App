@@ -39,6 +39,8 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
   onOpenPlanner,
 }) => {
   const [savingItemId, setSavingItemId] = useState<string | null>(null);
+  // Finished routines fold to one line; tapping one opens it again.
+  const [openRoutineIds, setOpenRoutineIds] = useState<Record<string, boolean>>({});
   const today = new Date();
   const todayKey = dateKey(today);
   const todayRoutines = routines
@@ -97,15 +99,40 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
       {todayRoutines.map((routine) => {
         const completedIds = new Set(completionByRoutine.get(routine.id)?.completedItemIds || []);
         const completedCount = routine.items.filter((item) => completedIds.has(item.id)).length;
+        const finished = routine.items.length > 0 && completedCount === routine.items.length;
+        const folded = finished && !openRoutineIds[routine.id];
+        if (folded) {
+          return (
+            <TouchableOpacity
+              key={routine.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${routine.title} routine done. Tap to show it.`}
+              style={[styles.routineCard, styles.routineFolded]}
+              onPress={() => setOpenRoutineIds((current) => ({ ...current, [routine.id]: true }))}
+            >
+              <View style={styles.foldedCheck}>
+                <Ionicons name="checkmark" size={16} color={colors.white} />
+              </View>
+              <Text style={styles.foldedTitle} numberOfLines={1}>{routine.title}</Text>
+              <Text style={styles.foldedDone}>All done</Text>
+              <Ionicons name="chevron-down" size={18} color={colors.inkMuted} />
+            </TouchableOpacity>
+          );
+        }
         return (
           <View key={routine.id} style={styles.routineCard}>
-            <View style={styles.routineHeader}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={!finished}
+              style={styles.routineHeader}
+              onPress={() => setOpenRoutineIds((current) => ({ ...current, [routine.id]: false }))}
+            >
               <View>
                 <Text style={styles.routinePeriod}>{ROUTINE_TIME_LABELS[routine.timeOfDay]}</Text>
                 <Text style={styles.routineTitle}>{routine.title}</Text>
               </View>
               <Text style={styles.progress}>{completedCount}/{routine.items.length}</Text>
-            </View>
+            </TouchableOpacity>
             {routine.items.map((item) => {
               const checked = completedIds.has(item.id);
               return (
@@ -162,6 +189,10 @@ const styles = StyleSheet.create({
   routinePeriod: { fontFamily: fonts.bodyHeavy, color: colors.bountyInk, fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase' },
   routineTitle: { fontFamily: fonts.display, color: colors.ink, fontSize: 19, marginTop: 2 },
   progress: { fontFamily: fonts.displayBold, color: colors.done, fontSize: 15, backgroundColor: colors.doneSoft, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 3, overflow: 'hidden' },
+  routineFolded: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, minHeight: 52 },
+  foldedCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.done, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  foldedTitle: { flex: 1, fontFamily: fonts.display, color: colors.ink, fontSize: 17 },
+  foldedDone: { fontFamily: fonts.bodyHeavy, color: colors.done, fontSize: 13, marginRight: 6 },
   itemRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 5 },
   checkbox: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   checkboxChecked: { backgroundColor: colors.done, borderColor: colors.done },

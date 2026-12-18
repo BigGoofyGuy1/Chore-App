@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Chore, Profile } from '../types';
 import { Avatar } from '../components/Avatar';
@@ -21,6 +21,8 @@ interface ParentDashboardProps {
   onDeclineExtra?: (chore: Chore) => Promise<void>;
   decidingChoreId?: string | null;
   onOpenAssign?: () => void;
+  /** Pull to refresh: re-read the family's chores from the server. */
+  onRefresh?: () => Promise<void>;
 }
 
 const STATUS_CONFIG: Record<string, { color: string; label: string; order: number }> = {
@@ -104,8 +106,21 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   onDeclineExtra,
   decidingChoreId,
   onOpenAssign,
+  onRefresh,
 }) => {
   const [nowMs, setNowMs] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = useCallback(async () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    setNowMs(Date.now());
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [onRefresh]);
   // Points a parent picked for an extra chore before approving it.
   const [extraPoints, setExtraPoints] = useState<Record<string, number>>({});
 
@@ -184,7 +199,19 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      testID="review-scroll"
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={onRefresh ? (
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      ) : undefined}
+    >
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.dateLabel}>{todayLabel}</Text>

@@ -15,10 +15,14 @@ import {
   View 
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { db } from '../firebase';
 import { doc, updateDoc, deleteDoc } from "@react-native-firebase/firestore";
 import { Chore, Profile } from '../types';
 import { namesMatch } from '../utils/nameMatch';
+import { choreIcon } from '../utils/choreIcon';
+import { toDate } from '../utils/date';
+import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 
 interface ChoreDetailModalProps {
   visible: boolean;
@@ -34,11 +38,12 @@ interface ChoreDetailModalProps {
   deciding?: boolean;
 }
 
-const formatDate = (date: Date) => {
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const y = String(date.getFullYear()).slice(-2);
-  return `${m}-${d}-${y}`;
+// Same wording as the chore cards: "Due Fri, Dec 18, 5:00 PM".
+const dueLine = (chore: Chore) => {
+  if (chore.isExtra) return `Extra chore${chore.extraDateKey ? ` · turned in ${chore.extraDateKey}` : ''}`;
+  const dueAt = toDate(chore.dueAt);
+  if (!dueAt) return 'Any time';
+  return `Due ${dueAt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
 };
 
 export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
@@ -142,43 +147,57 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
         style={styles.modalOverlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={[styles.modalContent, { paddingBottom: 20 + insets.bottom }]}>
+        <View style={[styles.modalContent, { paddingBottom: 16 + insets.bottom }]}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{isEditing ? "Edit Chore" : "Details"}</Text>
-            <TouchableOpacity onPress={() => { if (!uploading) { onClose(); setIsEditing(false); } }}>
-              <Text style={styles.closeText}>Close</Text>
+            {isEditing ? (
+              <Text style={styles.modalTitle}>Edit Chore</Text>
+            ) : (
+              <View style={styles.heroRow}>
+                <View style={[styles.heroIcon, chore.isBounty && styles.heroIconBounty]}>
+                  <Ionicons name={choreIcon(chore.title)} size={26} color={colors.white} />
+                </View>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroTitle}>{chore.title}</Text>
+                  <Text style={styles.heroMeta}>{dueLine(chore)}</Text>
+                </View>
+                <View style={styles.pointsPill}>
+                  <Ionicons name="star" size={14} color={colors.points} />
+                  <Text style={styles.pointsPillText}>{needsPoints ? '?' : `+${chore.points}`}</Text>
+                </View>
+              </View>
+            )}
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={styles.closeButton}
+              onPress={() => { if (!uploading) { onClose(); setIsEditing(false); } }}
+            >
+              <Ionicons name="close" size={22} color={colors.ink} />
             </TouchableOpacity>
           </View>
           
           <ScrollView keyboardShouldPersistTaps="handled">
             {!isEditing ? (
               <>
-                <View style={styles.detailItem}>
-                  <Text style={styles.detailLabel}>Chore</Text>
-                  <Text style={styles.detailValue}>{chore.title}</Text>
-                </View>
                 {chore.description ? (
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailLabel}>Description</Text>
-                    <Text style={styles.detailValue}>{chore.description}</Text>
-                  </View>
+                  <Text style={styles.description}>{chore.description}</Text>
                 ) : null}
-                <View style={styles.detailItem}>
-                  <Text style={styles.detailLabel}>Value</Text>
-                  <Text style={[styles.detailValue, { color: '#F59E0B', fontWeight: '800' }]}>{chore.points} Points</Text>
-                </View>
                 
                 {chore.steps && chore.steps.length > 0 && (
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailLabel}>Checklist</Text>
+                  <View style={styles.stepsCard}>
+                    <Text style={styles.detailLabel}>STEPS</Text>
                     {chore.steps.map((s, i) => (
                       <TouchableOpacity 
                         key={i} 
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: s.startsWith("✓ ") }}
                         style={styles.stepRow} 
                         disabled={!canActOnChore || chore.status === 'approved'} 
                         onPress={() => toggleStep(i)}
                       >
-                        <View style={[styles.checkbox, s.startsWith("✓ ") && styles.checkboxActive]} />
+                        <View style={[styles.checkbox, s.startsWith("✓ ") && styles.checkboxActive]}>
+                          {s.startsWith("✓ ") ? <Ionicons name="checkmark" size={16} color={colors.white} /> : null}
+                        </View>
                         <Text style={[styles.stepText, s.startsWith("✓ ") && styles.stepTextDone]}>
                           {s.startsWith("✓ ") ? s.substring(2) : s}
                         </Text>
@@ -186,15 +205,6 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                     ))}
                   </View>
                 )}
-
-                <View style={styles.detailItem}>
-                  <Text style={styles.detailLabel}>{chore.isExtra ? 'Turned in' : 'Deadline'}</Text>
-                  <Text style={styles.detailValue}>
-                    {chore.isExtra
-                      ? `Extra chore${chore.extraDateKey ? ` · ${chore.extraDateKey}` : ''}`
-                      : chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'None'}
-                  </Text>
-                </View>
 
                 {chore.status === 'redo' && chore.feedback ? (
                   <View style={styles.feedbackCard}>
@@ -205,7 +215,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                 
                 {chore.photoUrls && chore.photoUrls.length > 0 && (
                   <View style={styles.detailItem}>
-                    <Text style={styles.detailLabel}>Proof</Text>
+                    <Text style={styles.detailLabel}>PROOF</Text>
                     <ScrollView horizontal>
                       {chore.photoUrls.map((url, index) => (
                         <TouchableOpacity
@@ -230,7 +240,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                       disabled={uploading} 
                       onPress={() => onUploadProof(chore)}
                     >
-                      {uploading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.primaryBtnText}>Complete & Submit</Text>}
+                      {uploading ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryBtnText}>Complete & Submit</Text>}
                     </TouchableOpacity>
                   )}
                   
@@ -245,7 +255,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                             onChangeText={setRedoFeedback}
                             multiline
                             placeholder="Example: Please wipe the counter behind the toaster too."
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={placeholderColor}
                           />
                           <View style={styles.row}>
                             <TouchableOpacity
@@ -318,10 +328,10 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
                       </TouchableOpacity>
                       
                       <TouchableOpacity 
-                        style={[styles.secondaryBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECACA', borderWidth: 1, marginTop: 12 }]} 
+                        style={[styles.secondaryBtn, styles.deleteBtn]} 
                         onPress={handleDelete}
                       >
-                        <Text style={[styles.secondaryBtnText, { color: '#EF4444' }]}>Delete Chore</Text>
+                        <Text style={[styles.secondaryBtnText, styles.deleteBtnText]}>Delete Chore</Text>
                       </TouchableOpacity>
                     </>
                   )}
@@ -364,43 +374,54 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
 };
 
 const styles = StyleSheet.create({
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '90%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
-  modalTitle: { fontSize: 20, fontWeight: '700' },
-  closeText: { color: '#2563EB', fontWeight: '600' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(27,27,58,0.45)', justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: colors.ground, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, paddingHorizontal: 20, paddingTop: 18, maxHeight: '90%' },
+  modalHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16 },
+  modalTitle: { ...text.screenTitle, flex: 1 },
+  heroRow: { flex: 1, flexDirection: 'row', alignItems: 'center', marginRight: 10 },
+  heroIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  heroIconBounty: { backgroundColor: colors.bounty },
+  heroCopy: { flex: 1, marginRight: 8 },
+  heroTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: colors.ink },
+  heroMeta: { ...text.meta, marginTop: 2 },
+  pointsPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.pointsSoft, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  pointsPillText: { fontFamily: fonts.displayBold, fontSize: 15, color: colors.pointsInk },
+  closeButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  description: { ...text.body, fontSize: 16, lineHeight: 23, marginBottom: 14 },
+  stepsCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, marginBottom: 14, ...cardShadow },
   detailItem: { marginBottom: 16 },
-  detailLabel: { fontSize: 14, fontWeight: '600', color: '#64748B' },
-  detailValue: { fontSize: 16, color: '#0F172A' },
-  stepRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-  checkbox: { width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: '#CBD5E1', marginRight: 10 },
-  checkboxActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
-  stepText: { fontSize: 16 },
-  stepTextDone: { textDecorationLine: 'line-through', color: '#94A3B8' },
-  galleryButton: { marginRight: 10, borderRadius: 12, overflow: 'hidden' },
+  detailLabel: { ...text.eyebrow, marginBottom: 8 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 4 },
+  checkbox: { width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: colors.line, backgroundColor: colors.ground, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  checkboxActive: { backgroundColor: colors.done, borderColor: colors.done },
+  stepText: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 16, color: colors.ink },
+  stepTextDone: { textDecorationLine: 'line-through', color: colors.inkMuted },
+  galleryButton: { marginRight: 10, borderRadius: radii.sm, overflow: 'hidden' },
   galleryImage: { width: 100, height: 100 },
-  galleryHint: { color: '#64748B', fontSize: 12, marginTop: 8 },
+  galleryHint: { ...text.meta, fontSize: 12, marginTop: 8 },
   proofViewer: { ...StyleSheet.absoluteFill, zIndex: 10, elevation: 10, backgroundColor: 'rgba(0, 0, 0, 0.97)', alignItems: 'center', justifyContent: 'center' },
   proofCloseButton: { position: 'absolute', top: 48, right: 20, zIndex: 1, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.8)', paddingHorizontal: 18, paddingVertical: 10 },
   proofCloseText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
   proofFullImage: { width: '100%', height: '100%' },
-  modalActions: { marginTop: 20 },
-  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 14, alignItems: 'center', width: '100%' },
-  primaryBtnText: { color: '#FFF', fontWeight: '700', fontSize: 16 },
-  secondaryBtn: { backgroundColor: '#F1F5F9', borderRadius: 12, paddingVertical: 14, alignItems: 'center', width: '100%' },
-  secondaryBtnText: { color: '#0F172A', fontWeight: '600' },
-  approveBtn: { backgroundColor: '#10B981', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  redoBtn: { backgroundColor: '#EF4444', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  modalActions: { marginTop: 6, marginBottom: 4 },
+  primaryBtn: { backgroundColor: colors.primary, borderRadius: radii.md, paddingVertical: 16, alignItems: 'center', width: '100%' },
+  primaryBtnText: { color: colors.white, fontFamily: fonts.displayBold, fontSize: 17 },
+  secondaryBtn: { backgroundColor: colors.surface, borderRadius: radii.md, paddingVertical: 14, alignItems: 'center', width: '100%', borderWidth: 2, borderColor: colors.line },
+  secondaryBtnText: { color: colors.ink, fontFamily: fonts.bodyHeavy, fontSize: 15 },
+  deleteBtn: { backgroundColor: colors.redoSoft, borderColor: colors.redoBorder, marginTop: 12 },
+  deleteBtnText: { color: colors.redo },
+  approveBtn: { backgroundColor: colors.done, borderRadius: radii.md, paddingVertical: 14, alignItems: 'center' },
+  redoBtn: { backgroundColor: colors.redo, borderRadius: radii.md, paddingVertical: 14, alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
   flexButton: { flex: 1, width: undefined },
   buttonSpacer: { marginRight: 8 },
   disabledBtn: { opacity: 0.6 },
-  redoCard: { backgroundColor: '#FFF7ED', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#FED7AA' },
+  redoCard: { backgroundColor: colors.redoSoft, borderRadius: radii.md, padding: 14, borderWidth: 1, borderColor: colors.redoBorder },
   redoInput: { minHeight: 90, textAlignVertical: 'top' },
-  feedbackCard: { backgroundColor: '#FEF2F2', borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#FECACA' },
-  feedbackLabel: { color: '#B91C1C', fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
-  feedbackText: { color: '#7F1D1D', fontSize: 15, lineHeight: 21, marginTop: 5 },
-  formCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#E2E8F0', width: '100%' },
-  inputLabel: { fontSize: 14, fontWeight: '600', color: '#475569', marginBottom: 8, marginTop: 16 },
-  input: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8F0', color: '#0F172A' },
+  feedbackCard: { backgroundColor: colors.redoSoft, borderRadius: radii.md, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: colors.redoBorder },
+  feedbackLabel: { ...text.eyebrow, color: colors.redo },
+  feedbackText: { fontFamily: fonts.bodyBold, color: colors.ink, fontSize: 15, lineHeight: 21, marginTop: 5 },
+  formCard: { backgroundColor: colors.surface, borderRadius: radii.lg, padding: 20, width: '100%', ...cardShadow },
+  inputLabel: { ...text.label, marginTop: 12 },
+  input: { ...field, marginBottom: 12 },
 });

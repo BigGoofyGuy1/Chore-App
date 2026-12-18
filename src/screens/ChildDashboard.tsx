@@ -46,11 +46,9 @@ const statusOrder: Record<string, number> = {
   approved: 4,
 };
 
-// Picks which chores make "Today's 3": redos first, then by due time. Finishing a
-// chore doesn't change its place, so the three stay put while the kid works.
+// Picks which chores make "Today's 3": by due time only. Status plays no part, so
+// finishing or resubmitting a chore never swaps it out of the three.
 const sortByDue = (left: Chore, right: Chore) => {
-  const redoDifference = Number(right.status === 'redo') - Number(left.status === 'redo');
-  if (redoDifference) return redoDifference;
   const leftDue = toDate(left.dueAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
   const rightDue = toDate(right.dueAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
   if (leftDue !== rightDue) return leftDue - rightDue;

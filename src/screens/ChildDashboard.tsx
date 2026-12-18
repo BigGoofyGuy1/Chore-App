@@ -46,6 +46,17 @@ const statusOrder: Record<string, number> = {
   approved: 4,
 };
 
+// Picks which chores make "Today's 3": redos first, then by due time. Finishing a
+// chore doesn't change its place, so the three stay put while the kid works.
+const sortByDue = (left: Chore, right: Chore) => {
+  const redoDifference = Number(right.status === 'redo') - Number(left.status === 'redo');
+  if (redoDifference) return redoDifference;
+  const leftDue = toDate(left.dueAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const rightDue = toDate(right.dueAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  if (leftDue !== rightDue) return leftDue - rightDue;
+  return left.title.localeCompare(right.title, 'en');
+};
+
 const sortRequiredChores = (left: Chore, right: Chore) => {
   const statusDifference = (statusOrder[left.status] ?? 9) - (statusOrder[right.status] ?? 9);
   if (statusDifference) return statusDifference;
@@ -93,7 +104,7 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
       .filter((chore) => !chore.isBounty && chore.required !== false)
       .filter((chore) => chore.assignedToUid ? chore.assignedToUid === profile.uid : namesMatch(chore.assignedTo, profile.displayName))
       .filter((chore) => isDueInScope(chore.dueAt, scope))
-      .sort(sortRequiredChores),
+      .sort(scope === 'today' ? sortByDue : sortRequiredChores),
     [chores, profile.uid, profile.displayName, scope]
   );
 
@@ -118,9 +129,11 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
 
   const dailyThree = assignedRequired.slice(0, 3);
   const dailyFinishedCount = dailyThree.filter((chore) => FINISHED_STATUSES.has(chore.status)).length;
-  const nextChore = dailyThree.find((chore) => !FINISHED_STATUSES.has(chore.status)) || null;
+  const unfinished = (list: Chore[]) => list.filter((chore) => !FINISHED_STATUSES.has(chore.status)).sort(sortRequiredChores);
+  // Next Up comes from the three first; once they're done, from the extra required chores.
+  const nextChore = unfinished(dailyThree)[0] || unfinished(assignedRequired.slice(3))[0] || null;
   const remainingDailyCards = dailyThree.filter((chore) => chore.id !== nextChore?.id && !hiddenChoreIds[chore.id]);
-  const additionalRequired = assignedRequired.slice(3).filter((chore) => !hiddenChoreIds[chore.id]);
+  const additionalRequired = assignedRequired.slice(3).filter((chore) => chore.id !== nextChore?.id && !hiddenChoreIds[chore.id]);
   const requiredComplete = assignedRequired.every((chore) => FINISHED_STATUSES.has(chore.status));
   const dailyTotal = dailyThree.length;
   const dailyProgress = dailyTotal ? Math.round((dailyFinishedCount / dailyTotal) * 100) : 100;

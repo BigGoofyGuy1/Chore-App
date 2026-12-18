@@ -7,6 +7,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -193,8 +194,16 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     if (addingSuggested || missingSuggested.length === 0) return;
     setAddingSuggested(true);
     let added = 0;
+    let toAdd = missingSuggested;
     try {
-      for (const reward of missingSuggested) {
+      // Re-read the family's rewards so a store that hasn't finished loading can't add duplicates.
+      const existingSnap = await getDocs(
+        query(collection(db, 'rewards'), where('familyCode', '==', profile.familyCode))
+      );
+      toAdd = getMissingSuggestedRewards(
+        existingSnap.docs.map(d => ({ id: d.id, ...d.data() } as Reward))
+      );
+      for (const reward of toAdd) {
         await addDoc(collection(db, 'rewards'), {
           title: reward.title,
           points: reward.points,
@@ -204,7 +213,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
       }
     } catch (e) {
       console.error(e);
-      Alert.alert('Error', `Added ${added} of ${missingSuggested.length} rewards. Tap again to add the rest.`);
+      Alert.alert('Error', `Added ${added} of ${toAdd.length} rewards. Tap again to add the rest.`);
     } finally {
       setAddingSuggested(false);
     }

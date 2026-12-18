@@ -54,6 +54,7 @@ import { ParentSettingsScreen } from "./src/screens/ParentSettingsScreen";
 import { PlannerScreen } from "./src/screens/PlannerScreen";
 import { ChoreDetailModal } from "./src/components/ChoreDetailModal";
 import { ExtraChoreSheet } from "./src/components/ExtraChoreSheet";
+import { AccountSheet } from "./src/components/AccountSheet";
 import { extrasAllowedFor } from "./src/utils/familySettings";
 import { NavBtn } from "./src/components/NavBtn";
 import { ParentWebPortal } from "./src/components/ParentWebPortal";
@@ -97,6 +98,7 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<string>("Today");
   const [selectedChore, setSelectedChore] = useState<Chore | null>(null);
   const [extraSheetOpen, setExtraSheetOpen] = useState(false);
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [notificationIssue, setNotificationIssue] = useState<"permission" | "registration" | null>(null);
   const [notificationSyncVersion, setNotificationSyncVersion] = useState(0);
@@ -592,6 +594,7 @@ function AppContent() {
             scope="today"
             onPressChore={setSelectedChore}
             onOpenPlanner={() => setActiveTab("Planner")}
+            onOpenAccount={profile.role === "child" ? () => setAccountSheetOpen(true) : undefined}
             extraChores={extraChores}
             onOpenExtraChore={
               profile.role === "child" && extrasAllowedFor(familySettings.extraChores, profile.uid)
@@ -703,7 +706,6 @@ function AppContent() {
             <NavBtn label="Week" icon="calendar" active={activeTab === "Week"} onPress={() => setActiveTab("Week")} />
             <NavBtn label="Plan" icon="list" active={activeTab === "Planner"} onPress={() => setActiveTab("Planner")} />
             <NavBtn label="Store" icon="gift" active={activeTab === "Store"} onPress={() => setActiveTab("Store")} />
-            <NavBtn label="Family" icon="people" active={activeTab === "Family"} onPress={() => setActiveTab("Family")} />
           </>
         ) : (
           <>
@@ -728,6 +730,14 @@ function AppContent() {
         uploading={uploading}
         deciding={decidingChoreId === liveSelectedChore?.id}
       />
+      {profile.role === "child" ? (
+        <AccountSheet
+          visible={accountSheetOpen}
+          profile={profile}
+          onClose={() => setAccountSheetOpen(false)}
+          onSignOut={handleSignOut}
+        />
+      ) : null}
       {profile.role === "child" ? (
         <ExtraChoreSheet
           visible={extraSheetOpen}

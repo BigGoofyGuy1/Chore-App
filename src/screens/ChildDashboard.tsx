@@ -22,6 +22,8 @@ interface ChildDashboardProps {
   scope: ChoreDateScope;
   onPressChore: (chore: Chore) => void;
   onOpenPlanner: () => void;
+  /** Kids tap their picture to see their account and sign out. */
+  onOpenAccount?: () => void;
   /** This kid's extra chores, including declined ones. */
   extraChores?: Chore[];
   /** Shows the "I did a chore" button when set. */
@@ -72,6 +74,7 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
   scope,
   onPressChore,
   onOpenPlanner,
+  onOpenAccount,
   extraChores = [],
   onOpenExtraChore,
 }) => {
@@ -143,7 +146,13 @@ export const ChildDashboard: React.FC<ChildDashboardProps> = ({
 
   const header = (
     <View style={styles.header}>
-      <Avatar uid={profile.uid} name={profile.displayName} size={48} />
+      {onOpenAccount ? (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Your account" onPress={onOpenAccount}>
+          <Avatar uid={profile.uid} name={profile.displayName} size={48} />
+        </TouchableOpacity>
+      ) : (
+        <Avatar uid={profile.uid} name={profile.displayName} size={48} />
+      )}
       <View style={styles.headerCopy}>
         <Text style={styles.dateLabel}>{todayLabel}</Text>
         <Text style={styles.greeting} numberOfLines={1}>

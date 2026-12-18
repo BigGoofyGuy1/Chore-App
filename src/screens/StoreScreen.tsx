@@ -7,6 +7,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -21,6 +22,7 @@ import { RewardCard } from '../components/RewardCard';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
 import { snapshotExists } from '../utils/firestoreSnapshot';
+import { getMissingSuggestedRewards, groupRewardsByTier } from '../utils/rewardTiers';
 
 interface StoreScreenProps {
   profile: Profile;
@@ -100,6 +102,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
   const [logsModalVisible, setLogsModalVisible] = useState(false);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [redemptionActionId, setRedemptionActionId] = useState<string | null>(null);
+  const [addingSuggested, setAddingSuggested] = useState(false);
 
   const currentMember = familyMembers.find(m => m.uid === profile.uid);
   const selectedMember = familyMembers.find(m => m.uid === selectedMemberId) || null;
@@ -181,6 +184,38 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     } catch (e) {
       console.error(e);
       Alert.alert('Error', 'Failed to add reward.');
+    }
+  };
+
+  const missingSuggested = getMissingSuggestedRewards(rewards);
+  const rewardGroups = groupRewardsByTier(rewards);
+
+  const addSuggestedRewards = async () => {
+    if (addingSuggested || missingSuggested.length === 0) return;
+    setAddingSuggested(true);
+    let added = 0;
+    let toAdd = missingSuggested;
+    try {
+      // Re-read the family's rewards so a store that hasn't finished loading can't add duplicates.
+      const existingSnap = await getDocs(
+        query(collection(db, 'rewards'), where('familyCode', '==', profile.familyCode))
+      );
+      toAdd = getMissingSuggestedRewards(
+        existingSnap.docs.map(d => ({ id: d.id, ...d.data() } as Reward))
+      );
+      for (const reward of toAdd) {
+        await addDoc(collection(db, 'rewards'), {
+          title: reward.title,
+          points: reward.points,
+          familyCode: profile.familyCode,
+        });
+        added += 1;
+      }
+    } catch (e) {
+      console.error(e);
+      Alert.alert('Error', `Added ${added} of ${toAdd.length} rewards. Tap again to add the rest.`);
+    } finally {
+      setAddingSuggested(false);
     }
   };
 
@@ -615,6 +650,22 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
           <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={addReward}>
             <Text style={styles.primaryBtnText}>Add New Reward</Text>
           </TouchableOpacity>
+          {missingSuggested.length > 0 ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: addingSuggested }}
+              style={[styles.secondaryBtn, addingSuggested && styles.actionBtnDisabled]}
+              onPress={addSuggestedRewards}
+              disabled={addingSuggested}
+            >
+              <Ionicons name="sparkles-outline" size={16} color={colors.primary} />
+              <Text style={styles.secondaryBtnText}>
+                {addingSuggested
+                  ? 'Adding rewards...'
+                  : `Add ${missingSuggested.length} suggested reward${missingSuggested.length === 1 ? '' : 's'}`}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </CollapsibleCard>
       )}
 
@@ -673,20 +724,28 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         {profile.role === 'child' ? 'Redeem points or pin a goal' : 'What kids can spend their points on'}
       </Text>
       {rewards.length === 0 && <Text style={styles.emptyText}>No rewards added yet.</Text>}
-      <View style={styles.rewardGrid}>
-        {rewards.map(r => (
-          <RewardCard
-            key={r.id}
-            reward={r}
-            profile={profile}
-            currentMember={currentMember}
-            onClaim={requestRedemption}
-            onDelete={handleDelete}
-            onPin={togglePinnedReward}
-            isPinned={currentMember?.pinnedRewardId === r.id}
-          />
-        ))}
-      </View>
+      {rewardGroups.map(group => (
+        <View key={group.tier.key} style={styles.tierGroup}>
+          <View style={styles.tierHeader}>
+            <Text style={styles.tierTitle}>{group.tier.title}</Text>
+            <Text style={styles.tierSub}>{group.tier.subtitle}</Text>
+          </View>
+          <View style={styles.rewardGrid}>
+            {group.rewards.map(r => (
+              <RewardCard
+                key={r.id}
+                reward={r}
+                profile={profile}
+                currentMember={currentMember}
+                onClaim={requestRedemption}
+                onDelete={handleDelete}
+                onPin={togglePinnedReward}
+                isPinned={currentMember?.pinnedRewardId === r.id}
+              />
+            ))}
+          </View>
+        </View>
+      ))}
 
       <Modal
         visible={logsModalVisible}
@@ -804,6 +863,8 @@ const styles = StyleSheet.create({
   denyBtn: { flex: 1, borderRadius: 14, minHeight: 46, paddingHorizontal: 8, borderWidth: 2, borderColor: colors.redoBorder, alignItems: 'center', justifyContent: 'center' },
   denyBtnText: { color: colors.redo, fontFamily: fonts.bodyHeavy, fontSize: 15, textAlign: 'center' },
   actionBtnDisabled: { opacity: 0.6 },
+  secondaryBtn: { flexDirection: 'row', gap: 8, backgroundColor: colors.primarySoft, borderRadius: 16, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  secondaryBtnText: { color: colors.primaryDark, fontFamily: fonts.bodyBold, fontSize: 16 },
   memberPicker: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
   memberChip: {
     flexDirection: 'row',
@@ -827,6 +888,10 @@ const styles = StyleSheet.create({
   memberRole: { ...text.meta, fontSize: 12 },
   memberPoints: { fontFamily: fonts.displayBold, fontSize: 16, color: colors.pointsInk, marginRight: 6 },
   rewardGrid: { gap: 10 },
+  tierGroup: { marginTop: 14 },
+  tierHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 8 },
+  tierTitle: { fontFamily: fonts.display, fontSize: 17, color: colors.ink },
+  tierSub: { ...text.meta },
   logRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.line },
   logDeltaPill: { minWidth: 56, alignItems: 'center', backgroundColor: colors.doneSoft, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 4, marginRight: 12 },
   logDeltaPillNegative: { backgroundColor: colors.redoSoft },

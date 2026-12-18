@@ -132,3 +132,34 @@ describe('family utility behavior', () => {
     expect(isRoutineScheduledForDate(routine, new Date(2026, 9, 3))).toBe(false);
   });
 });
+
+import { getMissingSuggestedRewards, getRewardTier, groupRewardsByTier, SUGGESTED_REWARDS } from '../src/utils/rewardTiers';
+
+describe('reward tiers', () => {
+  it('puts costs in the right band', () => {
+    expect(getRewardTier(10)).toBe('everyday');
+    expect(getRewardTier(49)).toBe('everyday');
+    expect(getRewardTier(50)).toBe('weekend');
+    expect(getRewardTier(249)).toBe('weekend');
+    expect(getRewardTier(250)).toBe('saveup');
+    expect(getRewardTier(500)).toBe('saveup');
+  });
+
+  it('groups the suggested list 5 / 5 / 3, cheapest first', () => {
+    const rewards = SUGGESTED_REWARDS.map((r, i) => ({ ...r, id: String(i), familyCode: 'F' }));
+    const groups = groupRewardsByTier(rewards);
+    expect(groups.map(g => [g.tier.key, g.rewards.length])).toEqual([
+      ['everyday', 5],
+      ['weekend', 5],
+      ['saveup', 3],
+    ]);
+    expect(groups[0].rewards[0].points).toBe(10);
+  });
+
+  it('only suggests rewards the family does not already have', () => {
+    const existing = [{ id: 'a', title: '  breakfast IN bed ', points: 80, familyCode: 'F' }];
+    const missing = getMissingSuggestedRewards(existing);
+    expect(missing).toHaveLength(SUGGESTED_REWARDS.length - 1);
+    expect(missing.find(r => r.title === 'Breakfast in bed')).toBeUndefined();
+  });
+});

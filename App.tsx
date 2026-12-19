@@ -36,7 +36,6 @@ import {
   syncPrivatePushToken,
 } from "./src/utils/notifications";
 import {
-  migrateFamilyPrivateData,
   removeFamilyMember,
   repairMyMembership,
 } from "./src/utils/callableFunctions";
@@ -110,7 +109,6 @@ function AppContent() {
     promise: Promise<string | null>;
   } | null>(null);
   const tokenRefreshLastStartedAtRef = useRef(0);
-  const privateMigrationRef = useRef<string | null>(null);
 
   const syncNotificationRegistration = useCallback(async (
     currentProfile: Profile,
@@ -345,16 +343,6 @@ function AppContent() {
 
     return () => subscription.remove();
   }, [syncNotificationRegistration]);
-
-  useEffect(() => {
-    if (!profile || profile.role !== "parent") return;
-    if (privateMigrationRef.current === profile.familyCode) return;
-    privateMigrationRef.current = profile.familyCode;
-    migrateFamilyPrivateData().catch((error) => {
-      privateMigrationRef.current = null;
-      console.error("Failed to migrate family private data", error);
-    });
-  }, [profile]);
 
   const handleSaveProfile = (p: Profile) => {
     setProfile(p);

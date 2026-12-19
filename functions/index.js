@@ -230,66 +230,6 @@ async function markMissedScheduleCopies(templateId, timeZone, now) {
   });
 }
 
-async function rollRepeatingChores(repeat, computeNextDueAt) {
-  const snap = await db
-    .collection("chores")
-    .where("status", "==", "approved")
-    .where("repeat", "==", repeat)
-    .where("archivedAt", "==", null)
-    .get();
-
-  if (snap.empty) return null;
-
-  const docs = snap.docs;
-  const chunkSize = 200; // 2 writes per chore => 400 ops per batch
-  const now = FieldValue.serverTimestamp();
-  const rolledAt = new Date();
-
-  for (let i = 0; i < docs.length; i += chunkSize) {
-    const batch = db.batch();
-    const slice = docs.slice(i, i + chunkSize);
-
-    slice.forEach((docSnap) => {
-      const data = docSnap.data();
-      const dueAt = data?.dueAt?.toDate ? data.dueAt.toDate() : null;
-      const nextDueAt = computeNextDueAt(dueAt);
-
-      const newRef = db.collection("chores").doc();
-      batch.set(newRef, {
-        title: data.title || "",
-        description: data.description || "",
-        points: Number(data.points) || 0,
-        assignedTo: data.assignedTo || "",
-        assignedToUid: data.assignedToUid || null,
-        familyCode: data.familyCode,
-        status: "pending",
-        createdAt: now,
-        repeat: data.repeat || repeat,
-        dueAt: nextDueAt,
-        steps: normalizeSteps(data.steps),
-        photoUrls: [],
-        completedBy: null,
-        completedAt: null,
-        feedback: null,
-        archived: false,
-        archivedAt: null,
-        sourceChoreId: docSnap.id,
-        isBounty: data.isBounty === true,
-        required: data.required !== false && data.isBounty !== true,
-        assignNotifyAt: Timestamp.fromDate(
-          scheduledChoreNotifyAt(rolledAt, nextDueAt?.toDate ? nextDueAt.toDate() : null)
-        ),
-      });
-
-      batch.update(docSnap.ref, { archivedAt: now, archived: true });
-    });
-
-    await batch.commit();
-  }
-
-  return null;
-}
-
 function normalizeName(name) {
   return String(name || "").trim();
 }
@@ -445,7 +385,6 @@ const repairMyMembershipHandler = async (_data, context) => {
   });
 };
 
-exports.repairMyMembership = functions.https.onCall(repairMyMembershipHandler);
 exports.repairMyMembershipApi = publicOnCall(repairMyMembershipHandler);
 
 const createFamilyHandler = async (data, context) => {
@@ -522,7 +461,6 @@ const createFamilyHandler = async (data, context) => {
   return { familyCode };
 };
 
-exports.createFamily = functions.https.onCall(createFamilyHandler);
 exports.createFamilyApi = publicOnCall(createFamilyHandler);
 
 const createInviteHandler = async (data, context) => {
@@ -591,7 +529,6 @@ const createInviteHandler = async (data, context) => {
   return { code: inviteCode };
 };
 
-exports.createInvite = functions.https.onCall(createInviteHandler);
 exports.createInviteApi = publicOnCall(createInviteHandler);
 
 const joinWithInviteHandler = async (data, context) => {
@@ -666,55 +603,7 @@ const joinWithInviteHandler = async (data, context) => {
   return result;
 };
 
-exports.joinWithInvite = functions.https.onCall(joinWithInviteHandler);
 exports.joinWithInviteApi = publicOnCall(joinWithInviteHandler);
-
-const migrateFamilyPrivateDataHandler = async (_data, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
-  }
-
-  const member = await getMember(context.auth.uid);
-  if (!member || member.role !== "parent") {
-    throw new functions.https.HttpsError("permission-denied", "Parent access required.");
-  }
-
-  const membersSnap = await db
-    .collection("members")
-    .where("familyCode", "==", member.familyCode)
-    .get();
-
-  let migrated = 0;
-  const candidates = membersSnap.docs.filter((docSnap) => Boolean(docSnap.data()?.pushToken));
-  const chunkSize = 200;
-
-  for (let i = 0; i < candidates.length; i += chunkSize) {
-    const batch = db.batch();
-    const slice = candidates.slice(i, i + chunkSize);
-
-    slice.forEach((docSnap) => {
-      const memberData = docSnap.data();
-      batch.set(
-        db.collection("memberPrivate").doc(docSnap.id),
-        {
-          familyCode: member.familyCode,
-          pushToken: memberData.pushToken,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      batch.update(docSnap.ref, { pushToken: FieldValue.delete() });
-      migrated += 1;
-    });
-
-    await batch.commit();
-  }
-
-  return { migrated };
-};
-
-exports.migrateFamilyPrivateData = functions.https.onCall(migrateFamilyPrivateDataHandler);
-exports.migrateFamilyPrivateDataApi = publicOnCall(migrateFamilyPrivateDataHandler);
 
 const EXPO_PUSH_SEND_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_PUSH_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
@@ -1683,18 +1572,12 @@ const submitExtraChoreHandler = async (data, context) => {
   return { choreId: choreRef.id, title, points, needsPoints: !templateId };
 };
 
-exports.getExtraChoreOptions = functions.https.onCall(getExtraChoreOptionsHandler);
 exports.getExtraChoreOptionsApi = publicOnCall(getExtraChoreOptionsHandler);
-exports.submitExtraChore = functions.https.onCall(submitExtraChoreHandler);
 exports.submitExtraChoreApi = publicOnCall(submitExtraChoreHandler);
 
-exports.notifyChoreSubmitted = functions.https.onCall(notifyChoreSubmittedHandler);
 exports.notifyChoreSubmittedApi = publicOnCall(notifyChoreSubmittedHandler);
-exports.notifyChoreDecision = functions.https.onCall(notifyChoreDecisionHandler);
 exports.notifyChoreDecisionApi = publicOnCall(notifyChoreDecisionHandler);
-exports.notifyChoreAssigned = functions.https.onCall(notifyChoreAssignedHandler);
 exports.notifyChoreAssignedApi = publicOnCall(notifyChoreAssignedHandler);
-exports.sendChoreReminders = functions.https.onCall(sendChoreRemindersHandler);
 exports.sendChoreRemindersApi = publicOnCall(sendChoreRemindersHandler);
 
 // ---- Reward request notifications ----------------------------------------
@@ -1875,42 +1758,6 @@ exports.verifyPushDeliveryReceipts = functions.pubsub
   .schedule("every 5 minutes")
   .onRun(verifyPendingExpoPushReceipts);
 
-exports.rollDailyChores = functions.pubsub
-  .schedule("0 0 * * *")
-  .timeZone(DEFAULT_TIMEZONE)
-  .onRun(async () => {
-    return rollRepeatingChores("daily", (dueAt) => {
-      if (!(dueAt instanceof Date) || Number.isNaN(dueAt.getTime())) return null;
-      const next = new Date(dueAt.getTime());
-      next.setDate(next.getDate() + 1);
-      return Timestamp.fromDate(next);
-    });
-  });
-
-exports.rollWeeklyChores = functions.pubsub
-  .schedule("0 0 * * 0")
-  .timeZone(DEFAULT_TIMEZONE)
-  .onRun(async () => {
-    return rollRepeatingChores("weekly", (dueAt) => {
-      if (!(dueAt instanceof Date) || Number.isNaN(dueAt.getTime())) return null;
-      const next = new Date(dueAt.getTime());
-      next.setDate(next.getDate() + 7);
-      return Timestamp.fromDate(next);
-    });
-  });
-
-exports.rollMonthlyChores = functions.pubsub
-  .schedule("0 0 1 * *")
-  .timeZone(DEFAULT_TIMEZONE)
-  .onRun(async () => {
-    return rollRepeatingChores("monthly", (dueAt) => {
-      if (!(dueAt instanceof Date) || Number.isNaN(dueAt.getTime())) return null;
-      const next = new Date(dueAt.getTime());
-      next.setMonth(next.getMonth() + 1);
-      return Timestamp.fromDate(next);
-    });
-  });
-
 exports.materializeChoreTemplates = functions.pubsub
   .schedule("every 30 minutes")
   .timeZone(DEFAULT_TIMEZONE)
@@ -2024,109 +1871,6 @@ exports.archiveApprovedChores = functions.pubsub
 
 // Recreates missing "chore_approved" points logs for the caller's own family.
 // Always scoped to the caller's family; any familyCode in the request is ignored.
-exports.backfillApprovalLogs = functions.https.onCall(async (data, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
-  }
-
-  const member = await getMember(context.auth.uid);
-  if (!member || member.role !== "parent" || !member.familyCode) {
-    throw new functions.https.HttpsError("permission-denied", "Parent access required.");
-  }
-
-  const targetFamilyCode = member.familyCode;
-
-  const approvedSnap = await db.collection("chores")
-    .where("familyCode", "==", targetFamilyCode)
-    .where("status", "==", "approved")
-    .get();
-
-  if (approvedSnap.empty) {
-    return { scanned: 0, created: 0, skipped: 0 };
-  }
-
-  const memberSnap = await db.collection("members")
-    .where("familyCode", "==", targetFamilyCode)
-    .get();
-
-  const memberByUid = new Map();
-  const memberByName = new Map();
-  memberSnap.docs.forEach((doc) => {
-    const data = doc.data() || {};
-    memberByUid.set(doc.id, { uid: doc.id, ...data });
-    if (data.displayName) {
-      memberByName.set(data.displayName, { uid: doc.id, ...data });
-    }
-  });
-
-  const logsSnap = await db.collection("pointsLogs")
-    .where("familyCode", "==", targetFamilyCode)
-    .get();
-
-  const existingChoreIds = new Set();
-  logsSnap.docs.forEach((doc) => {
-    const data = doc.data() || {};
-    if (data.source === "chore_approved" && data.choreId) {
-      existingChoreIds.add(data.choreId);
-    }
-  });
-
-  let scanned = 0;
-  let created = 0;
-  let skipped = 0;
-
-  const docs = approvedSnap.docs;
-  const chunkSize = 400;
-
-  for (let i = 0; i < docs.length; i += chunkSize) {
-    const batch = db.batch();
-    let batchWrites = 0;
-    const slice = docs.slice(i, i + chunkSize);
-
-    slice.forEach((docSnap) => {
-      scanned += 1;
-      const data = docSnap.data() || {};
-      if (existingChoreIds.has(docSnap.id)) {
-        skipped += 1;
-        return;
-      }
-
-      const recipientUid = data.completedByUid || data.assignedToUid ||
-        memberByName.get(data.completedBy || data.assignedTo)?.uid;
-      const memberRecord = recipientUid ? memberByUid.get(recipientUid) : null;
-      if (!recipientUid || !memberRecord) {
-        skipped += 1;
-        return;
-      }
-
-      // Same id the app uses on approval, so a rerun can never duplicate a log.
-      const logRef = db.collection("pointsLogs").doc(`chore_approved_${docSnap.id}`);
-      batch.set(logRef, {
-        familyCode: targetFamilyCode,
-        memberUid: recipientUid,
-        memberName: memberRecord.displayName || data.assignedTo || "Unknown",
-        pointsDelta: Number(data.points) || 0,
-        note: `Chore approved: ${data.title || "Untitled"}`,
-        createdAt: data.completedAt || FieldValue.serverTimestamp(),
-        createdByUid: null,
-        createdByName: "System",
-        source: "chore_approved",
-        choreId: docSnap.id,
-      });
-
-      existingChoreIds.add(docSnap.id);
-      created += 1;
-      batchWrites += 1;
-    });
-
-    if (batchWrites > 0) {
-      await batch.commit();
-    }
-  }
-
-  return { scanned, created, skipped };
-});
-
 // ---- Removing a family member ---------------------------------------------
 // A parent can remove a kid (or, if they own the family, another parent): for
 // example a child who left, or a lost phone. The member's profile, push token,
@@ -2299,7 +2043,6 @@ const removeFamilyMemberHandler = async (data, context) => {
   return { removed: true, displayName: normalizeName(target.displayName), ...removed };
 };
 
-exports.removeFamilyMember = functions.https.onCall(removeFamilyMemberHandler);
 exports.removeFamilyMemberApi = publicOnCall(removeFamilyMemberHandler);
 
 // ---- One phone, one member's push token ---------------------------------

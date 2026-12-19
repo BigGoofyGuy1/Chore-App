@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Share, StyleSheet, Text, TouchableOpacity, Vi
 import { Ionicons } from '@expo/vector-icons';
 import { createInvite } from '../utils/callableFunctions';
 import { cardShadow, colors, fonts, radii, text } from '../theme';
+import { errorMessage } from '../utils/errors';
 
 type InviteRole = 'parent' | 'child';
 
@@ -35,7 +36,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
       );
     } catch (error: unknown) {
       console.error('Create invite error:', error);
-      const message = error instanceof Error ? error.message : 'Unable to create an invite right now.';
+      const message = errorMessage(error, 'Unable to create an invite right now.');
       Alert.alert('Invite Failed', message);
     } finally {
       setCreatingRole(null);
@@ -52,7 +53,7 @@ export const InviteCard: React.FC<InviteCardProps> = ({ familyCode }) => {
         url: latestInvite.url,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unable to open the share sheet right now.';
+      const message = errorMessage(error, 'Unable to open the share sheet right now.');
       Alert.alert('Share Failed', message);
     } finally {
       setSharingInvite(false);

@@ -18,6 +18,8 @@ import {
   togglePinnedReward,
 } from '../utils/rewardActions';
 import { usePointsLogs, useRedemptions } from '../hooks/useStoreData';
+import { toDate } from '../utils/date';
+import { errorMessage } from '../utils/errors';
 
 interface StoreScreenProps {
   profile: Profile;
@@ -77,11 +79,7 @@ const CollapsibleCard: React.FC<CollapsibleCardProps> = ({
   );
 };
 
-const formatTimestamp = (ts?: any) => {
-  if (!ts) return '';
-  const date = ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : new Date(ts);
-  return date.toLocaleString();
-};
+const formatTimestamp = (ts?: unknown) => toDate(ts)?.toLocaleString() ?? '';
 
 export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, familyMembers }) => {
   const insets = useSafeAreaInsets();
@@ -148,7 +146,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     try {
       await togglePinnedReward(currentMember, reward.id);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unable to update your reward goal.';
+      const message = errorMessage(error, 'Unable to update your reward goal.');
       Alert.alert('Goal Update Failed', message);
     }
   };
@@ -183,8 +181,6 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     }
   };
 
-  const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
-
   const requestRedemption = async (reward: Reward) => {
     if (!profile?.familyCode) {
       Alert.alert('Error', 'Family code is missing.');
@@ -204,7 +200,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
               Alert.alert('Requested', 'Your reward request was sent for approval.');
             } catch (e: unknown) {
               console.error(e);
-              Alert.alert('Error', errorText(e, 'Failed to request reward.'));
+              Alert.alert('Error', errorMessage(e, 'Failed to request reward.'));
             }
           }
         }
@@ -221,7 +217,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
       await approveRedemption(redemption, profile);
     } catch (e: unknown) {
       console.error(e);
-      Alert.alert('Error', errorText(e, 'Failed to approve request.'));
+      Alert.alert('Error', errorMessage(e, 'Failed to approve request.'));
     } finally {
       setRedemptionActionId(null);
     }
@@ -242,7 +238,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
             await denyRedemption(redemption, profile);
           } catch (e: unknown) {
             console.error(e);
-            Alert.alert('Error', errorText(e, 'Failed to deny request.'));
+            Alert.alert('Error', errorMessage(e, 'Failed to deny request.'));
           } finally {
             setRedemptionActionId(null);
           }

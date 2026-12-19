@@ -4,6 +4,7 @@ import type { User } from "@react-native-firebase/auth";
 import { sendEmailVerification } from "@react-native-firebase/auth";
 import { Ionicons } from "@expo/vector-icons";
 import { cardShadow, colors, fonts, radii, text } from "../theme";
+import { errorMessage } from "../utils/errors";
 
 type EmailVerificationScreenProps = {
   user: User;
@@ -26,7 +27,7 @@ export function EmailVerificationScreen({
       await sendEmailVerification(user);
       Alert.alert("Verification Sent", "We sent a fresh verification link to your inbox.");
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Unable to resend verification right now.";
+      const message = errorMessage(error, "Unable to resend verification right now.");
       Alert.alert("Resend Failed", message);
     } finally {
       setSending(false);

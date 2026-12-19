@@ -36,6 +36,7 @@ import {
 import { confirmAction, showNotice } from '../utils/notice';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
+import { errorMessage } from '../utils/errors';
 
 interface AssignScreenProps {
   profile: Profile;
@@ -44,9 +45,6 @@ interface AssignScreenProps {
 }
 
 type ScheduleMode = 'once' | 'repeat';
-
-const getErrorMessage = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : 'Unknown error occurred.';
 
 const formatNextDue = (value: Date) =>
   value.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) +
@@ -70,7 +68,7 @@ const notifyQuietly = async (choreId: string) => {
       : null;
   } catch (notificationError) {
     console.warn('Assignment notification failed:', notificationError);
-    return getErrorMessage(notificationError);
+    return errorMessage(notificationError, 'Unknown error occurred.');
   }
 };
 
@@ -229,7 +227,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       triggerHapticSuccess();
     } catch (error: unknown) {
       console.error('Schedule action failed:', error);
-      showNotice('Something went wrong', getErrorMessage(error));
+      showNotice('Something went wrong', errorMessage(error, 'Unknown error occurred.'));
     } finally {
       setBusyTemplateId(null);
     }
@@ -384,7 +382,7 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
       );
     } catch (error: unknown) {
       console.error('Save Chore Error:', error);
-      showNotice(editingTemplate ? 'Save Failed' : 'Assignment Failed', getErrorMessage(error));
+      showNotice(editingTemplate ? 'Save Failed' : 'Assignment Failed', errorMessage(error, 'Unknown error occurred.'));
     } finally {
       setSaving(false);
     }

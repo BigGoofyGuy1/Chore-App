@@ -24,6 +24,7 @@ import {
   getExtraChoreOptions,
   SubmitExtraChoreParams,
 } from '../utils/callableFunctions';
+import { errorMessage } from '../utils/errors';
 
 const CUSTOM = '__custom__';
 const MAX_TITLE = 60;
@@ -71,7 +72,7 @@ export const ExtraChoreSheet: React.FC<ExtraChoreSheetProps> = ({
       .then((result) => { if (!cancelled) setData(result); })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setLoadError(error instanceof Error ? error.message : 'Could not load chores.');
+        setLoadError(errorMessage(error, 'Could not load chores.'));
       });
     return () => { cancelled = true; };
   }, [visible, initialOptions]);

@@ -1,9 +1,14 @@
-export const formatDate = (date: Date) => {
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const y = String(date.getFullYear()).slice(-2);
-  return `${m}-${d}-${y}`;
-};
+/** "4:30 PM" */
+export const formatTime = (date: Date) =>
+  date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** "Fri, Dec 18, 4:30 PM" */
+export const formatDayTime = (date: Date) =>
+  date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/** "Dec 18, 4:30 PM" */
+export const formatDateTime = (date: Date) =>
+  date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export type ChoreDateScope = 'today' | 'week';
 

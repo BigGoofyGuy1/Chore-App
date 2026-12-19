@@ -10,6 +10,7 @@ import { clearPrivatePushToken } from '../utils/notifications';
 import { repairMyMembership } from '../utils/callableFunctions';
 import { snapshotExists } from '../utils/firestoreSnapshot';
 import { useMembershipWatch } from './useMembershipWatch';
+import { errorMessage } from '../utils/errors';
 
 type Callbacks = {
   /** A member's profile finished loading (sign-in, retry or setup). */
@@ -76,7 +77,7 @@ export function useAuthProfile({ onProfileReady, onProfileCleared }: Callbacks) 
         await loadSignedInProfile(u);
       } catch (e) {
         console.error('Failed to load signed-in profile', e);
-        setProfileLoadError(e instanceof Error ? e.message : 'Unable to load your family profile.');
+        setProfileLoadError(errorMessage(e, 'Unable to load your family profile.'));
       } finally {
         signOutRequestedRef.current = false;
         setLoadingProfile(false);
@@ -124,7 +125,7 @@ export function useAuthProfile({ onProfileReady, onProfileCleared }: Callbacks) 
       signOutRequestedRef.current = false;
       setProfile(previousProfile);
       setLoadingProfile(false);
-      const message = e instanceof Error ? e.message : 'Unable to sign out right now.';
+      const message = errorMessage(e, 'Unable to sign out right now.');
       Alert.alert('Error Signing Out', message);
     }
   };
@@ -166,7 +167,7 @@ export function useAuthProfile({ onProfileReady, onProfileCleared }: Callbacks) 
         Alert.alert('Not Verified Yet', 'Open the link in your inbox, then try again.');
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unable to refresh verification status.';
+      const message = errorMessage(error, 'Unable to refresh verification status.');
       if (auth.currentUser?.emailVerified) {
         setProfileLoadError(message);
       }
@@ -185,7 +186,7 @@ export function useAuthProfile({ onProfileReady, onProfileCleared }: Callbacks) 
     try {
       await loadSignedInProfile(currentUser);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unable to load your family profile.';
+      const message = errorMessage(error, 'Unable to load your family profile.');
       console.error('Profile retry failed', error);
       setProfileLoadError(message);
     } finally {

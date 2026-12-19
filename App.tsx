@@ -35,6 +35,7 @@ import { ParentWebPortal } from "./src/components/ParentWebPortal";
 import { AppErrorBoundary } from "./src/components/AppErrorBoundary";
 import { UpdateBanner } from "./src/components/UpdateBanner";
 import { colors, fonts } from "./src/theme";
+import { errorMessage } from "./src/utils/errors";
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<AppTab>("Today");
@@ -107,7 +108,7 @@ function AppContent() {
       const name = result.displayName || member.displayName || "They";
       Alert.alert("Member Removed", `${name} is no longer in your family.`);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Unable to remove this member right now.";
+      const message = errorMessage(e, "Unable to remove this member right now.");
       Alert.alert("Couldn't Remove Member", message);
     }
   };

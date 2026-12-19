@@ -285,6 +285,7 @@ function AppContent() {
     calendarEvents,
     loading: loadingData,
     error: familyDataError,
+    refresh: refreshFamilyData,
   } = useFamilyData(profile);
   const {
     handleApprove,
@@ -606,7 +607,7 @@ function AppContent() {
       case "Week":
         return <ChildDashboard key="week" profile={profile} chores={chores} rewards={rewards} familyMembers={familyMembers} routines={routines} routineCompletions={routineCompletions} calendarEvents={calendarEvents} scope="week" onPressChore={setSelectedChore} onOpenPlanner={() => setActiveTab("Planner")} />;
       case "Review":
-        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} onApproveExtra={onApproveExtra} onDeclineExtra={onDeclineExtra} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
+        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} onApproveExtra={onApproveExtra} onDeclineExtra={onDeclineExtra} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} onRefresh={refreshFamilyData} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":

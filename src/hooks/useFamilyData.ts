@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   collection, 
   doc,
@@ -40,6 +40,27 @@ export function useFamilyData(profile: Profile | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const backfillProcessed = useRef<Set<string>>(new Set());
+  // Pull to refresh restarts every listener so the next snapshot comes fresh
+  // from the server, even if a listener went quiet while the app slept.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshWaiters = useRef<Array<() => void>>([]);
+  const loadedFamilyKey = useRef<string | null>(null);
+
+  const finishRefresh = useCallback(() => {
+    const waiters = refreshWaiters.current;
+    refreshWaiters.current = [];
+    waiters.forEach((resolve) => resolve());
+  }, []);
+
+  /** Re-read family data. Resolves once chores arrive from the server (or after 8 seconds). */
+  const refresh = useCallback(() => new Promise<void>((resolve) => {
+    const timeout = setTimeout(finishRefresh, 8_000);
+    refreshWaiters.current.push(() => {
+      clearTimeout(timeout);
+      resolve();
+    });
+    setRefreshKey((key) => key + 1);
+  }), [finishRefresh]);
 
   const familyMembers = useMemo(
     () => memberProfiles.map((member) => ({
@@ -59,6 +80,8 @@ export function useFamilyData(profile: Profile | null) {
 
   useEffect(() => {
     if (!profile?.familyCode) {
+      loadedFamilyKey.current = null;
+      finishRefresh();
       setChores([]);
       setChoreTemplates([]);
       setMemberProfiles([]);
@@ -73,22 +96,30 @@ export function useFamilyData(profile: Profile | null) {
       return;
     }
 
-    setLoading(true);
+    // Only wipe the screen when the signed-in family member changes. A refresh
+    // or a new day keeps what's showing until the fresh snapshots replace it.
+    const familyKey = [profile.familyCode, profile.role, profile.uid, profile.displayName].join("|");
+    const sameFamily = loadedFamilyKey.current === familyKey;
+    loadedFamilyKey.current = familyKey;
     setError(null);
-    setChores([]);
-    setChoreTemplates([]);
-    setMemberProfiles([]);
-    setPrivatePushTokens({});
-    setRewards([]);
-    setRoutines([]);
-    setRoutineCompletions([]);
-    setCalendarEvents([]);
-    setFamilySettings(buildFamilySettings(profile.familyCode));
+    if (!sameFamily) {
+      setLoading(true);
+      setChores([]);
+      setChoreTemplates([]);
+      setMemberProfiles([]);
+      setPrivatePushTokens({});
+      setRewards([]);
+      setRoutines([]);
+      setRoutineCompletions([]);
+      setCalendarEvents([]);
+      setFamilySettings(buildFamilySettings(profile.familyCode));
+    }
 
     const choreBuckets = new Map<string, Chore[]>();
     const choreUnsubscribes: Array<() => void> = [];
     const reportListenerError = (scope: string, listenerError: unknown) => {
       console.error(`${scope} Listener Error:`, listenerError);
+      finishRefresh();
       setError(`Some family data could not load (${scope.toLowerCase()}).`);
       setLoading(false);
     };
@@ -105,15 +136,24 @@ export function useFamilyData(profile: Profile | null) {
       );
     };
     const subscribeToChores = (bucket: string, choresQuery: ReturnType<typeof query>) => {
+      // Metadata changes let a refresh tell a cached snapshot from the server's.
       choreUnsubscribes.push(onSnapshot(
         choresQuery,
-        (snap) => updateChoreBucket(
-          bucket,
-          snap.docs.map((item) => ({
-            id: item.id,
-            ...(item.data() as Omit<Chore, "id">),
-          }))
-        ),
+        { includeMetadataChanges: true },
+        (snap) => {
+          // A refresh ends on server data, not on the cached copy the
+          // restarted listener hands back first (the 8s timeout covers offline).
+          if (!snap.metadata?.fromCache) finishRefresh();
+          // Skip re-rendering when only the metadata changed.
+          if (choreBuckets.has(bucket) && snap.docChanges().length === 0) return;
+          updateChoreBucket(
+            bucket,
+            snap.docs.map((item) => ({
+              id: item.id,
+              ...(item.data() as Omit<Chore, "id">),
+            }))
+          );
+        },
         (listenerError) => reportListenerError(`Chores: ${bucket}`, listenerError)
       ));
     };
@@ -280,7 +320,7 @@ export function useFamilyData(profile: Profile | null) {
       unsubscribeRoutineCompletions();
       unsubscribeCalendarEvents();
     };
-  }, [currentDateKey, profile?.displayName, profile?.familyCode, profile?.role, profile?.uid]);
+  }, [currentDateKey, finishRefresh, profile?.displayName, profile?.familyCode, profile?.role, profile?.uid, refreshKey]);
 
   useEffect(() => {
     if (!profile?.familyCode) return;
@@ -333,5 +373,6 @@ export function useFamilyData(profile: Profile | null) {
     calendarEvents,
     loading,
     error,
+    refresh,
   };
 }

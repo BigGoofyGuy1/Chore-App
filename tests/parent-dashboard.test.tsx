@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { ParentDashboard } from '../src/screens/ParentDashboard';
 import { ParentSettingsScreen } from '../src/screens/ParentSettingsScreen';
 import { FamilyScreen } from '../src/screens/FamilyScreen';
@@ -55,6 +55,29 @@ describe('ParentDashboard', () => {
     );
 
     expect(queryByText(/Invite Someone/)).toBeNull();
+  });
+
+  it('pulls to refresh the Review dashboard', async () => {
+    let finish: () => void = () => undefined;
+    const onRefresh = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const screen = await render(
+      <ParentDashboard
+        profile={parentProfile}
+        chores={[]}
+        familyMembers={[parentProfile]}
+        onPressChore={jest.fn()}
+        onApprove={jest.fn().mockResolvedValue(undefined)}
+        onRefresh={onRefresh}
+      />
+    );
+
+    const control = () => screen.getByTestId('review-scroll').props.refreshControl;
+    await act(async () => { control().props.onRefresh(); });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(control().props.refreshing).toBe(true);
+
+    await act(async () => { finish(); });
+    expect(control().props.refreshing).toBe(false);
   });
 
   it('shows family invites inside Parent Settings', async () => {

@@ -1,28 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { db } from '../firebase';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  onSnapshot,
-  orderBy,
-  query,
-  runTransaction,
-  serverTimestamp,
-  updateDoc,
-  where
-} from '@react-native-firebase/firestore';
-import { PointsLog, Profile, Redemption, Reward } from '../types';
+import { Profile, Redemption, Reward } from '../types';
 import { Ionicons } from '@expo/vector-icons';
 import { RewardCard } from '../components/RewardCard';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from '../theme';
-import { snapshotExists } from '../utils/firestoreSnapshot';
 import { getMissingSuggestedRewards, groupRewardsByTier } from '../utils/rewardTiers';
+import {
+  addMissingSuggestedRewards,
+  addReward,
+  adjustPoints,
+  approveRedemption,
+  deleteReward,
+  denyRedemption,
+  requestReward,
+  togglePinnedReward,
+} from '../utils/rewardActions';
+import { usePointsLogs, useRedemptions } from '../hooks/useStoreData';
 
 interface StoreScreenProps {
   profile: Profile;
@@ -97,10 +92,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
   const [adjNote, setAdjNote] = useState('');
   const [adjusting, setAdjusting] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-  const [memberLogs, setMemberLogs] = useState<PointsLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(false);
   const [logsModalVisible, setLogsModalVisible] = useState(false);
-  const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [redemptionActionId, setRedemptionActionId] = useState<string | null>(null);
   const [addingSuggested, setAddingSuggested] = useState(false);
 
@@ -108,57 +100,8 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
   const selectedMember = familyMembers.find(m => m.uid === selectedMemberId) || null;
   const adjustMember = familyMembers.find(m => m.uid === adjMemberId) || null;
 
-  useEffect(() => {
-    if (!profile?.familyCode || !selectedMemberId) {
-      setMemberLogs([]);
-      return;
-    }
-
-    setLogsLoading(true);
-    const logsQuery = query(
-      collection(db, 'pointsLogs'),
-      where('familyCode', '==', profile.familyCode),
-      where('memberUid', '==', selectedMemberId),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsubscribe = onSnapshot(
-      logsQuery,
-      snap => {
-        setMemberLogs(snap.docs.map(d => ({ id: d.id, ...d.data() } as PointsLog)));
-        setLogsLoading(false);
-      },
-      err => {
-        console.error('Points Logs Listener Error:', err);
-        setLogsLoading(false);
-      }
-    );
-
-    return () => unsubscribe();
-  }, [profile?.familyCode, selectedMemberId]);
-
-  useEffect(() => {
-    if (!profile?.familyCode) {
-      setRedemptions([]);
-      return;
-    }
-
-    const redemptionsQuery = query(
-      collection(db, 'redemptions'),
-      where('familyCode', '==', profile.familyCode),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsubscribe = onSnapshot(
-      redemptionsQuery,
-      snap => {
-        setRedemptions(snap.docs.map(d => ({ id: d.id, ...d.data() } as Redemption)));
-      },
-      err => console.error('Redemptions Listener Error:', err)
-    );
-
-    return () => unsubscribe();
-  }, [profile?.familyCode]);
+  const redemptions = useRedemptions(profile.familyCode);
+  const { logs: memberLogs, loading: logsLoading } = usePointsLogs(profile.familyCode, selectedMemberId);
 
   useEffect(() => {
     if (profile.role === 'parent' && !adjMemberId && familyMembers.length > 0) {
@@ -166,7 +109,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     }
   }, [profile.role, familyMembers, adjMemberId]);
 
-  const addReward = async () => {
+  const addRewardFromForm = async () => {
     const title = rTitle.trim();
     const points = Number(rPoints.trim());
     if (!title || !Number.isInteger(points) || points <= 0) {
@@ -174,11 +117,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
       return;
     }
     try {
-      await addDoc(collection(db, 'rewards'), {
-        title,
-        points,
-        familyCode: profile.familyCode
-      });
+      await addReward(profile.familyCode, title, points);
       setRTitle('');
       setRPoints('20');
     } catch (e) {
@@ -193,41 +132,21 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
   const addSuggestedRewards = async () => {
     if (addingSuggested || missingSuggested.length === 0) return;
     setAddingSuggested(true);
-    let added = 0;
-    let toAdd = missingSuggested;
-    try {
-      // Re-read the family's rewards so a store that hasn't finished loading can't add duplicates.
-      const existingSnap = await getDocs(
-        query(collection(db, 'rewards'), where('familyCode', '==', profile.familyCode))
-      );
-      toAdd = getMissingSuggestedRewards(
-        existingSnap.docs.map(d => ({ id: d.id, ...d.data() } as Reward))
-      );
-      for (const reward of toAdd) {
-        await addDoc(collection(db, 'rewards'), {
-          title: reward.title,
-          points: reward.points,
-          familyCode: profile.familyCode,
-        });
-        added += 1;
-      }
-    } catch (e) {
-      console.error(e);
-      Alert.alert('Error', `Added ${added} of ${toAdd.length} rewards. Tap again to add the rest.`);
-    } finally {
-      setAddingSuggested(false);
+    const result = await addMissingSuggestedRewards(profile.familyCode);
+    setAddingSuggested(false);
+    if (result.error) {
+      console.error(result.error);
+      Alert.alert('Error', `Added ${result.added} of ${result.total} rewards. Tap again to add the rest.`);
     }
   };
 
-  const togglePinnedReward = async (reward: Reward) => {
+  const togglePinned = async (reward: Reward) => {
     if (!currentMember) {
       Alert.alert('Profile Not Ready', 'Your family profile is still loading.');
       return;
     }
     try {
-      await updateDoc(doc(collection(db, 'members'), currentMember.uid), {
-        pinnedRewardId: currentMember.pinnedRewardId === reward.id ? null : reward.id,
-      });
+      await togglePinnedReward(currentMember, reward.id);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to update your reward goal.';
       Alert.alert('Goal Update Failed', message);
@@ -253,34 +172,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
 
     setAdjusting(true);
     try {
-      await runTransaction(db, async transaction => {
-        const memberRef = doc(collection(db, 'members'), adjustMember.uid);
-        const logRef = doc(collection(db, 'pointsLogs'));
-
-        const memberSnap = await transaction.get(memberRef);
-        if (!snapshotExists(memberSnap)) throw 'Member does not exist!';
-
-        const currentPoints = ((memberSnap.data() as Profile).points || 0);
-        const requestedDelta = direction === 'add' ? rawPoints : -rawPoints;
-        const nextPoints = Math.max(0, currentPoints + requestedDelta);
-        const appliedDelta = nextPoints - currentPoints;
-
-        if (appliedDelta === 0) throw 'No points to adjust.';
-
-        transaction.update(memberRef, { points: nextPoints });
-        transaction.set(logRef, {
-          familyCode: adjustMember.familyCode,
-          memberUid: adjustMember.uid,
-          memberName: adjustMember.displayName,
-          pointsDelta: appliedDelta,
-          note: adjNote.trim(),
-          createdAt: serverTimestamp(),
-          createdByUid: profile.uid,
-          createdByName: profile.displayName,
-          source: 'manual_adjustment'
-        });
-      });
-
+      await adjustPoints(adjustMember, direction === 'add' ? rawPoints : -rawPoints, adjNote.trim(), profile);
       setAdjPoints('0');
       setAdjNote('');
     } catch (e) {
@@ -290,6 +182,8 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
       setAdjusting(false);
     }
   };
+
+  const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
 
   const requestRedemption = async (reward: Reward) => {
     if (!profile?.familyCode) {
@@ -306,45 +200,11 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
           text: 'Request',
           onPress: async () => {
             try {
-              await runTransaction(db, async transaction => {
-                const memberRef = doc(collection(db, 'members'), profile.uid);
-                const rewardRef = doc(collection(db, 'rewards'), reward.id);
-                const memberSnap = await transaction.get(memberRef);
-                const rewardSnap = await transaction.get(rewardRef);
-                if (!snapshotExists(memberSnap)) throw new Error('Member does not exist.');
-                if (!snapshotExists(rewardSnap)) throw new Error('Reward is no longer available.');
-
-                const latestReward = { id: rewardSnap.id, ...rewardSnap.data() } as Reward;
-                if (latestReward.familyCode !== profile.familyCode) {
-                  throw new Error('Reward belongs to another family.');
-                }
-
-                const currentPoints = ((memberSnap.data() as Profile).points || 0);
-                const cost = latestReward.points;
-                if (!Number.isInteger(cost) || cost <= 0) {
-                  throw new Error('Reward has an invalid point cost.');
-                }
-                if (currentPoints < cost) {
-                  throw new Error('Not enough points to request this reward.');
-                }
-
-                const redemptionRef = doc(collection(db, 'redemptions'));
-                transaction.set(redemptionRef, {
-                  rewardId: latestReward.id,
-                  rewardTitle: latestReward.title,
-                  points: cost,
-                  requesterUid: profile.uid,
-                  requesterName: profile.displayName,
-                  familyCode: profile.familyCode,
-                  status: 'pending',
-                  createdAt: serverTimestamp()
-                });
-              });
-
+              await requestReward(profile, reward);
               Alert.alert('Requested', 'Your reward request was sent for approval.');
-            } catch (e: any) {
+            } catch (e: unknown) {
               console.error(e);
-              Alert.alert('Error', e?.message || 'Failed to request reward.');
+              Alert.alert('Error', errorText(e, 'Failed to request reward.'));
             }
           }
         }
@@ -352,58 +212,22 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
     );
   };
 
-  const approveRedemption = async (redemption: Redemption) => {
+  const approveRequest = async (redemption: Redemption) => {
     if (profile.role !== 'parent') return;
     if (redemption.status !== 'pending') return;
 
     setRedemptionActionId(redemption.id);
     try {
-      await runTransaction(db, async transaction => {
-        const redemptionRef = doc(collection(db, 'redemptions'), redemption.id);
-        const redemptionSnap = await transaction.get(redemptionRef);
-        if (!snapshotExists(redemptionSnap)) throw new Error('Request not found.');
-
-        const latest = redemptionSnap.data() as Redemption;
-        if (latest.status !== 'pending') throw new Error('Request already decided.');
-
-        const memberRef = doc(collection(db, 'members'), latest.requesterUid);
-        const memberSnap = await transaction.get(memberRef);
-        if (!snapshotExists(memberSnap)) throw new Error('Member not found.');
-
-        const currentPoints = ((memberSnap.data() as Profile).points || 0);
-        const cost = Math.abs(latest.points || 0);
-        if (currentPoints < cost) throw new Error('Insufficient points to approve.');
-
-        transaction.update(memberRef, { points: currentPoints - cost });
-        transaction.update(redemptionRef, {
-          status: 'approved',
-          decidedAt: serverTimestamp(),
-          decidedByUid: profile.uid,
-          decidedByName: profile.displayName
-        });
-
-        const logRef = doc(collection(db, 'pointsLogs'));
-        transaction.set(logRef, {
-          familyCode: latest.familyCode,
-          memberUid: latest.requesterUid,
-          memberName: latest.requesterName,
-          pointsDelta: -cost,
-          note: `Reward redeemed: ${latest.rewardTitle}`,
-          createdAt: serverTimestamp(),
-          createdByUid: profile.uid,
-          createdByName: profile.displayName,
-          source: 'redemption'
-        });
-      });
-    } catch (e: any) {
+      await approveRedemption(redemption, profile);
+    } catch (e: unknown) {
       console.error(e);
-      Alert.alert('Error', e?.message || 'Failed to approve request.');
+      Alert.alert('Error', errorText(e, 'Failed to approve request.'));
     } finally {
       setRedemptionActionId(null);
     }
   };
 
-  const denyRedemption = async (redemption: Redemption) => {
+  const denyRequest = async (redemption: Redemption) => {
     if (profile.role !== 'parent') return;
     if (redemption.status !== 'pending') return;
 
@@ -415,23 +239,10 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         onPress: async () => {
           setRedemptionActionId(redemption.id);
           try {
-            await runTransaction(db, async transaction => {
-              const redemptionRef = doc(collection(db, 'redemptions'), redemption.id);
-              const redemptionSnap = await transaction.get(redemptionRef);
-              if (!snapshotExists(redemptionSnap)) throw new Error('Request not found.');
-              const latest = redemptionSnap.data() as Redemption;
-              if (latest.status !== 'pending') throw new Error('Request already decided.');
-
-              transaction.update(redemptionRef, {
-                status: 'denied',
-                decidedAt: serverTimestamp(),
-                decidedByUid: profile.uid,
-                decidedByName: profile.displayName
-              });
-            });
-          } catch (e: any) {
+            await denyRedemption(redemption, profile);
+          } catch (e: unknown) {
             console.error(e);
-            Alert.alert('Error', e?.message || 'Failed to deny request.');
+            Alert.alert('Error', errorText(e, 'Failed to deny request.'));
           } finally {
             setRedemptionActionId(null);
           }
@@ -448,7 +259,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
         style: 'destructive',
         onPress: async () => {
           try {
-            await deleteDoc(doc(collection(db, 'rewards'), reward.id));
+            await deleteReward(reward.id);
           } catch (e) {
             console.error(e);
             Alert.alert('Error', 'Failed to delete reward.');
@@ -533,7 +344,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={[styles.denyBtn, isBusy && styles.actionBtnDisabled]}
-                    onPress={() => denyRedemption(req)}
+                    onPress={() => denyRequest(req)}
                     disabled={isBusy}
                   >
                     <Text style={styles.denyBtnText}>Deny</Text>
@@ -541,7 +352,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={[styles.approveBtn, isBusy && styles.actionBtnDisabled]}
-                    onPress={() => approveRedemption(req)}
+                    onPress={() => approveRequest(req)}
                     disabled={isBusy}
                   >
                     <Text style={styles.approveBtnText}>Approve −{req.points} pts</Text>
@@ -647,7 +458,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
             keyboardType="numeric"
             accessibilityLabel="Points cost"
           />
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={addReward}>
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={addRewardFromForm}>
             <Text style={styles.primaryBtnText}>Add New Reward</Text>
           </TouchableOpacity>
           {missingSuggested.length > 0 ? (
@@ -739,7 +550,7 @@ export const StoreScreen: React.FC<StoreScreenProps> = ({ profile, rewards, fami
                 currentMember={currentMember}
                 onClaim={requestRedemption}
                 onDelete={handleDelete}
-                onPin={togglePinnedReward}
+                onPin={togglePinned}
                 isPinned={currentMember?.pinnedRewardId === r.id}
               />
             ))}

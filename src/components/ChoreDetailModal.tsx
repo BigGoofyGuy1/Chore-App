@@ -16,8 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { db } from '../firebase';
-import { doc, updateDoc, deleteDoc } from "@react-native-firebase/firestore";
+import { deleteChore, editChoreDetails, toggleChoreStep } from '../utils/choreEdits';
 import { Chore, Profile } from '../types';
 import { namesMatch } from '../utils/nameMatch';
 import { choreIcon } from '../utils/choreIcon';
@@ -90,10 +89,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
 
   const handleUpdate = async () => {
     try {
-      await updateDoc(doc(db, "chores", chore.id), {
-        title: editTitle.trim(),
-        points: parseInt(editPoints) || 0,
-      });
+      await editChoreDetails(chore.id, editTitle.trim(), parseInt(editPoints) || 0);
       setIsEditing(false);
     } catch {
       Alert.alert("Error", "Update failed.");
@@ -105,7 +101,7 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
       { text: "Cancel" },
       { text: "Delete", style: "destructive", onPress: async () => {
         try {
-          await deleteDoc(doc(db, "chores", chore.id));
+          await deleteChore(chore.id);
           onClose();
         } catch {
           Alert.alert("Error", "Delete failed.");
@@ -115,13 +111,8 @@ export const ChoreDetailModal: React.FC<ChoreDetailModalProps> = ({
   };
 
   const toggleStep = async (idx: number) => {
-    const updated = [...(chore.steps || [])];
-    updated[idx] = updated[idx].startsWith("✓ ") ? updated[idx].substring(2) : "✓ " + updated[idx];
     try {
-      await updateDoc(doc(db, "chores", chore.id), { 
-        steps: updated, 
-        status: "in_progress" 
-      });
+      await toggleChoreStep(chore, idx);
     } catch (e) {
       console.error("Error toggling step:", e);
     }

@@ -154,6 +154,34 @@ describe('kid Today screen', () => {
       />
     );
 
+  it("keeps the same chores in Today's 3 as they get finished or resubmitted", async () => {
+    const at = (hour: number) => {
+      const date = new Date();
+      date.setHours(hour, 0, 0, 0);
+      return { toDate: () => date };
+    };
+    const chore = (id: string, hour: number, status: Chore['status']): Chore => ({
+      ...extra({ id, title: `Chore ${id}`, status, required: true, isExtra: false, extraSource: undefined, extraDateKey: undefined }),
+      dueAt: at(hour),
+    });
+    const list = (s1: Chore['status'], s4: Chore['status']) => [
+      chore('1', 9, s1), chore('2', 10, 'pending'), chore('3', 11, 'pending'), chore('4', 12, s4),
+    ];
+
+    // The three are picked by due time alone, so a later redo stays out of them
+    // and resubmitting it can't swap anything in or out.
+    let screen = await renderToday({ chores: list('pending', 'redo') });
+    expect(screen.getByText('0 of 3 done')).toBeTruthy();
+    expect(screen.getByText('Chore 1')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    screen = await renderToday({ chores: list('pending', 'submitted') });
+    expect(screen.getByText('0 of 3 done')).toBeTruthy();
+    expect(screen.getByText('Chore 1')).toBeTruthy();
+    // Finishing one of the three keeps it there and moves the count.
+    screen = await renderToday({ chores: list('submitted', 'pending') });
+    expect(screen.getByText('1 of 3 done')).toBeTruthy();
+  });
+
   it('shows the button and today\'s extras with their status', async () => {
     const onOpenExtraChore = jest.fn();
     const screen = await renderToday({

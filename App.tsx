@@ -69,6 +69,7 @@ function AppContent() {
     calendarEvents,
     loading: loadingData,
     error: familyDataError,
+    refresh: refreshFamilyData,
   } = useFamilyData(profile);
   const {
     handleApprove,
@@ -241,7 +242,7 @@ function AppContent() {
         );
       }
       case "Review":
-        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} onApproveExtra={onApproveExtra} onDeclineExtra={onDeclineExtra} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} />;
+        return <ParentDashboard profile={profile} chores={chores} missedChores={missedChores} onGiveLateCredit={onGiveLateCredit} familyMembers={familyMembers} onPressChore={setSelectedChore} onApprove={onApprove} onApproveExtra={onApproveExtra} onDeclineExtra={onDeclineExtra} decidingChoreId={decidingChoreId} onOpenAssign={() => setActiveTab("Assign")} onRefresh={refreshFamilyData} />;
       case "Assign":
         return <AssignScreen profile={profile} familyMembers={familyMembers} templates={choreTemplates} />;
       case "Store":

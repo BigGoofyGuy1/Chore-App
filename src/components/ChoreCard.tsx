@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Chore, ChoreStatus } from '../types';
 import { colors, fonts, radii } from '../theme';
 import { choreIcon } from '../utils/choreIcon';
+import { formatDayTime, toDate } from '../utils/date';
 
 const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; label: string }> = {
   pending: { background: colors.track, text: colors.inkMuted, label: 'To do' },
@@ -23,9 +24,6 @@ const STATUS_CONFIG: Record<ChoreStatus, { background: string; text: string; lab
   missed: { background: colors.track, text: colors.inkFaint, label: 'Missed' },
   declined: { background: colors.track, text: colors.inkFaint, label: 'Not this time' },
 };
-
-const formatDate = (date: Date) =>
-  date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 interface ChoreCardProps {
   chore: Chore;
@@ -129,6 +127,7 @@ const ConfettiBurst: React.FC<{ trigger: number }> = ({ trigger }) => {
 
 export const ChoreCard: React.FC<ChoreCardProps> = ({ chore, onPress, onCelebrationComplete }) => {
   const config = STATUS_CONFIG[chore.status];
+  const dueAt = toDate(chore.dueAt);
   const prevStatus = useRef<ChoreStatus | null>(null);
   const [celebrateKey, setCelebrateKey] = useState(0);
   const shrinkProgress = useSharedValue(0);
@@ -190,7 +189,7 @@ export const ChoreCard: React.FC<ChoreCardProps> = ({ chore, onPress, onCelebrat
           <View style={styles.cardCopy}>
             <Text style={[styles.cardTitle, chore.status === 'approved' && styles.cardTitleDone]}>{chore.title}</Text>
             <View style={styles.metaRow}>
-              <Text style={styles.cardDue}>{chore.dueAt ? formatDate(chore.dueAt.toDate()) : 'Any time'}</Text>
+              <Text style={styles.cardDue}>{dueAt ? formatDayTime(dueAt) : 'Any time'}</Text>
               <View style={[styles.statusChip, { backgroundColor: config.background }]}>
                 <Text style={[styles.statusLabel, { color: config.text }]}>{config.label}</Text>
               </View>

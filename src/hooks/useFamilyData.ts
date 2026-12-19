@@ -3,7 +3,6 @@ import {
   collection, 
   doc,
   query, 
-  updateDoc,
   where, 
   orderBy, 
   onSnapshot 
@@ -20,7 +19,6 @@ import {
   RoutineCompletion,
 } from '../types';
 import { buildFamilySettings } from '../utils/familySettings';
-import { normalizeName } from '../utils/nameMatch';
 import { snapshotExists } from '../utils/firestoreSnapshot';
 import { dateKey } from '../utils/schedule';
 
@@ -39,7 +37,6 @@ export function useFamilyData(profile: Profile | null) {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const backfillProcessed = useRef<Set<string>>(new Set());
   // Pull to refresh restarts every listener so the next snapshot comes fresh
   // from the server, even if a listener went quiet while the app slept.
   const [refreshKey, setRefreshKey] = useState(0);
@@ -171,13 +168,6 @@ export function useFamilyData(profile: Profile | null) {
         where("familyCode", "==", profile.familyCode),
         where("archivedAt", "==", null),
         where("assignedToUid", "==", profile.uid)
-      ));
-      subscribeToChores("legacy", query(
-        collection(db, "chores"),
-        where("familyCode", "==", profile.familyCode),
-        where("archivedAt", "==", null),
-        where("assignedToUid", "==", null),
-        where("assignedTo", "==", profile.displayName)
       ));
       subscribeToChores("bounties", query(
         collection(db, "chores"),
@@ -321,46 +311,6 @@ export function useFamilyData(profile: Profile | null) {
       unsubscribeCalendarEvents();
     };
   }, [currentDateKey, finishRefresh, profile?.displayName, profile?.familyCode, profile?.role, profile?.uid, refreshKey]);
-
-  useEffect(() => {
-    if (!profile?.familyCode) return;
-    if (profile.role !== 'parent') return;
-    if (!familyMembers.length || !chores.length) return;
-
-    const memberByName = new Map<string, Profile>();
-    familyMembers.forEach((m) => {
-      const key = normalizeName(m.displayName);
-      if (key && !memberByName.has(key)) {
-        memberByName.set(key, m);
-      }
-    });
-
-    const updates: Promise<unknown>[] = [];
-
-    chores.forEach((chore) => {
-      if (chore.assignedToUid) return;
-      if (chore.isBounty) return;
-      if (backfillProcessed.current.has(chore.id)) return;
-      const key = normalizeName(chore.assignedTo);
-      if (!key || key === "anyone") return;
-      const member = memberByName.get(key);
-      if (!member) return;
-
-      backfillProcessed.current.add(chore.id);
-      const update: Partial<Chore> = { assignedToUid: member.uid };
-      const normalizedAssignedTo = member.displayName?.trim();
-      if (normalizedAssignedTo && chore.assignedTo !== normalizedAssignedTo) {
-        update.assignedTo = normalizedAssignedTo;
-      }
-      updates.push(updateDoc(doc(collection(db, "chores"), chore.id), update));
-    });
-
-    if (updates.length) {
-      Promise.allSettled(updates).catch((e) => {
-        console.error("Backfill assignedToUid failed:", e);
-      });
-    }
-  }, [chores, familyMembers, profile?.familyCode, profile?.role]);
 
   return {
     chores,

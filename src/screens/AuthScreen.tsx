@@ -19,6 +19,7 @@ import {
   signInWithEmailAndPassword,
 } from "@react-native-firebase/auth";
 import { cardShadow, colors, field, fonts, placeholderColor, radii, text } from "../theme";
+import { errorMessage } from '../utils/errors';
 
 export function AuthScreen() {
   const [email, setEmail] = useState("");
@@ -49,7 +50,7 @@ export function AuthScreen() {
         );
       }
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Authentication failed.";
+      const message = errorMessage(e, "Authentication failed.");
       Alert.alert("Auth Error", message);
     } finally {
       setSubmitting(false);
@@ -61,7 +62,7 @@ export function AuthScreen() {
     try {
       await signInAnonymously(auth);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Unable to start child setup.";
+      const message = errorMessage(e, "Unable to start child setup.");
       Alert.alert("Child Setup Failed", message);
     } finally {
       setJoiningAsChild(false);
@@ -79,7 +80,7 @@ export function AuthScreen() {
       await sendPasswordResetEmail(auth, normalizedEmail);
       Alert.alert("Reset Email Sent", "Check your inbox for the password reset link.");
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Unable to send a reset email right now.";
+      const message = errorMessage(e, "Unable to send a reset email right now.");
       Alert.alert("Reset Failed", message);
     } finally {
       setResettingPassword(false);

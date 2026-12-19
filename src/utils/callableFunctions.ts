@@ -43,9 +43,6 @@ type JoinWithInviteResult = {
   role: "parent" | "child";
 };
 
-type MigrateFamilyPrivateDataResult = {
-  migrated: number;
-};
 
 type RepairMyMembershipResult = {
   uid: string;
@@ -148,10 +145,6 @@ export function createInvite(params: CreateInviteParams = {}) {
 
 export function joinWithInvite(params: JoinWithInviteParams) {
   return callPublicCallable<JoinWithInviteResult>("joinWithInviteApi", params);
-}
-
-export function migrateFamilyPrivateData() {
-  return callPublicCallable<MigrateFamilyPrivateDataResult>("migrateFamilyPrivateDataApi");
 }
 
 export function repairMyMembership() {

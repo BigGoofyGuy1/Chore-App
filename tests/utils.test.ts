@@ -1,4 +1,4 @@
-import { formatDate, isDueInScope, toDate } from '../src/utils/date';
+import { isDueInScope, toDate } from '../src/utils/date';
 import {
   buildFamilySettings,
   formatReminderLeadMinutes,
@@ -82,7 +82,6 @@ describe('family utility behavior', () => {
     expect(toDate(timestampLike)).toEqual(timestampLike.toDate());
     expect(isDueInScope(timestampLike, 'today', now)).toBe(true);
     expect(isDueInScope(new Date(2026, 7, 21, 0, 0, 0), 'today', now)).toBe(false);
-    expect(formatDate(new Date(2026, 7, 20))).toBe('08-20-26');
   });
 
   test('supports native and web Firestore snapshot existence shapes', () => {

@@ -29,6 +29,8 @@ import { Avatar } from '../components/Avatar';
 import { namesMatch } from '../utils/nameMatch';
 import { sendChoreReminders } from '../utils/callableFunctions';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
+import { formatDateTime, formatTime, toDate } from '../utils/date';
+import { errorMessage } from '../utils/errors';
 
 interface ParentSettingsScreenProps {
   profile: Profile;
@@ -40,29 +42,11 @@ interface ParentSettingsScreenProps {
 const isOpenChore = (status?: string) =>
   status === 'pending' || status === 'in_progress' || status === 'redo';
 
-const formatTimeLabel = (date: Date) =>
-  date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
-const getDueDate = (chore: Chore) => {
-  const dueAt = (chore as any)?.dueAt;
-  if (!dueAt) return null;
-  const date = dueAt?.toDate ? dueAt.toDate() : dueAt instanceof Date ? dueAt : new Date(dueAt);
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
-  return date;
-};
+const getDueDate = (chore: Chore) => toDate(chore.dueAt);
 
 const formatDueLabel = (chore: Chore) => {
   const date = getDueDate(chore);
-  if (!date) return 'No due date';
-  return date.toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return date ? formatDateTime(date) : 'No due date';
 };
 
 const buildReminderTime = (hour: number, minute: number) => {
@@ -207,7 +191,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
       );
     } catch (error: unknown) {
       console.error('Save extra chore settings error:', error);
-      Alert.alert('Save Failed', error instanceof Error ? error.message : 'Unable to update extra chore settings.');
+      Alert.alert('Save Failed', errorMessage(error, 'Unable to update extra chore settings.'));
     } finally {
       setSavingExtras(false);
     }
@@ -328,7 +312,7 @@ export const ParentSettingsScreen: React.FC<ParentSettingsScreenProps> = ({
         <Text style={styles.inputLabel}>Morning reminder</Text>
         <TouchableOpacity style={styles.timeButton} onPress={() => setShowTimePicker(true)}>
           <Ionicons name="alarm-outline" size={20} color={colors.primaryDark} />
-          <Text style={styles.timeButtonText}>{formatTimeLabel(morningReminderTime)}</Text>
+          <Text style={styles.timeButtonText}>{formatTime(morningReminderTime)}</Text>
         </TouchableOpacity>
         {showTimePicker ? (
           <DateTimePicker

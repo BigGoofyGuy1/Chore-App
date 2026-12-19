@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  addDoc,
   getDocs,
   query,
   serverTimestamp,
@@ -9,8 +10,9 @@ import {
 } from '@react-native-firebase/firestore';
 import { db, timestampFromDate } from '../firebase';
 import { ChoreSchedule, ChoreTemplate, Profile } from '../types';
+import { newChoreDoc } from './choreDoc';
 import { toDate } from './date';
-import { dateKey, nextOpenScheduledDate } from './schedule';
+import { dateKey, nextOpenScheduledDate, nextScheduledDate } from './schedule';
 
 type Occurrence = { id: string; status?: string; dueAt?: unknown };
 
@@ -59,25 +61,8 @@ const splitOccurrences = (occurrences: Occurrence[], now: Date) => {
   return { upcoming, kept };
 };
 
-const occurrenceData = (template: ChoreTemplate & ScheduleDetails, dueAt: Date) => ({
-  title: template.title,
-  description: template.description || '',
-  points: template.points,
-  assignedTo: template.assignedTo,
-  assignedToUid: template.assignedToUid || null,
-  familyCode: template.familyCode,
-  status: 'pending',
-  createdAt: serverTimestamp(),
-  repeat: 'none',
-  dueAt: timestampFromDate(dueAt),
-  steps: template.steps || [],
-  archived: false,
-  archivedAt: null,
-  isBounty: template.isBounty === true,
-  required: template.isBounty !== true,
-  templateId: template.id,
-  scheduledDate: dateKey(dueAt),
-});
+const occurrenceData = (template: ChoreTemplate & ScheduleDetails, dueAt: Date) =>
+  newChoreDoc({ ...template, dueAt, templateId: template.id, steps: template.steps || [] });
 
 export type RestartResult = { choreId: string | null; isNewChore: boolean; firstDueAt: Date | null };
 
@@ -237,4 +222,61 @@ export const updateTemplate = async (
     updatedByUid: profile.uid,
   });
   await batch.commit();
+};
+
+export type NewChoreRequest = {
+  details: ScheduleDetails;
+  dueAt: Date;
+  profile: Profile;
+  /** Start a new repeating schedule instead of a one-time chore. */
+  repeat: boolean;
+  /** Also keep the details as a reusable one-time template. */
+  saveAsTemplate: boolean;
+  /** The saved template the form was filled from, if any. */
+  fromTemplateId: string | null;
+};
+
+/**
+ * Assign a new chore from the Assign form. A repeating chore also creates its
+ * schedule (the server keeps making the later copies). Returns the chore's id.
+ */
+export const assignNewChore = async ({
+  details,
+  dueAt,
+  profile,
+  repeat,
+  saveAsTemplate,
+  fromTemplateId,
+}: NewChoreRequest): Promise<string> => {
+  const createTemplate = repeat || (!fromTemplateId && saveAsTemplate);
+  const templateRef = createTemplate ? doc(collection(db, 'choreTemplates')) : null;
+  const templateId = templateRef?.id || fromTemplateId || null;
+  const choreData = newChoreDoc({ ...details, familyCode: profile.familyCode, dueAt, templateId });
+
+  if (!templateRef) {
+    const choreRef = await addDoc(collection(db, 'chores'), choreData);
+    return choreRef.id;
+  }
+
+  const followingDueAt = nextScheduledDate(details.schedule, dueAt, false);
+  const choreRef = repeat
+    ? doc(collection(db, 'chores'), `${templateRef.id}_${dateKey(dueAt)}`)
+    : doc(collection(db, 'chores'));
+  const batch = writeBatch(db);
+  batch.set(templateRef, {
+    ...details,
+    required: !details.isBounty,
+    familyCode: profile.familyCode,
+    steps: [],
+    nextDueAt: timestampFromDate(followingDueAt || dueAt),
+    active: repeat,
+    paused: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdByUid: profile.uid,
+    createdByName: profile.displayName,
+  });
+  batch.set(choreRef, choreData);
+  await batch.commit();
+  return choreRef.id;
 };

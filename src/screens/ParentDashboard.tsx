@@ -5,7 +5,7 @@ import { Chore, Profile } from '../types';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, fonts, radii, text } from '../theme';
 import { namesMatch } from '../utils/nameMatch';
-import { toDate } from '../utils/date';
+import { formatDayTime, formatTime, toDate } from '../utils/date';
 
 interface ParentDashboardProps {
   profile: Profile;
@@ -44,9 +44,9 @@ const formatDue = (chore: Chore) => {
   const sameDay = (left: Date, right: Date) =>
     left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate();
   if (dueAt.getTime() < now.getTime() && !sameDay(dueAt, now)) return `Overdue · ${dueAt.toLocaleDateString()}`;
-  if (sameDay(dueAt, now)) return `Today · ${dueAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  if (sameDay(dueAt, tomorrow)) return `Tomorrow · ${dueAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  return dueAt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  if (sameDay(dueAt, now)) return `Today · ${formatTime(dueAt)}`;
+  if (sameDay(dueAt, tomorrow)) return `Tomorrow · ${formatTime(dueAt)}`;
+  return formatDayTime(dueAt);
 };
 
 const MISSED_WINDOW_DAYS = 7;

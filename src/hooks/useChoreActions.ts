@@ -17,10 +17,7 @@ import {
   SubmitExtraChoreParams,
 } from '../utils/callableFunctions';
 import { snapshotExists } from '../utils/firestoreSnapshot';
-
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
+import { errorMessage } from '../utils/errors';
 
 export function useChoreActions(profile: Profile | null, familyMembers: Profile[]) {
   const [uploading, setUploading] = useState(false);
@@ -171,7 +168,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       try {
         await notifyChoreDecision(chore.id, consistencyBonus);
       } catch (notificationError) {
-        notificationWarning = getErrorMessage(
+        notificationWarning = errorMessage(
           notificationError,
           "The child notification could not be sent."
         );
@@ -188,7 +185,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       return true;
     } catch (error: unknown) {
       console.error("Approve Error:", error);
-      Alert.alert("Error", "Approve failed: " + getErrorMessage(error, "Unknown error"));
+      Alert.alert("Error", "Approve failed: " + errorMessage(error, "Unknown error"));
       return false;
     } finally {
       setDecidingChoreId(null);
@@ -214,7 +211,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       try {
         await notifyChoreDecision(chore.id);
       } catch (notificationError) {
-        notificationWarning = getErrorMessage(
+        notificationWarning = errorMessage(
           notificationError,
           "The child notification could not be sent."
         );
@@ -228,7 +225,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       }
       return true;    } catch (error: unknown) {
       console.error("Redo Error:", error);
-      Alert.alert("Redo Failed", getErrorMessage(error, "Unable to send feedback."));
+      Alert.alert("Redo Failed", errorMessage(error, "Unable to send feedback."));
       return false;
     } finally {
       setDecidingChoreId(null);
@@ -253,7 +250,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       return true;
     } catch (error: unknown) {
       console.error("Decline Error:", error);
-      Alert.alert("Decline Failed", getErrorMessage(error, "Unable to decline this chore."));
+      Alert.alert("Decline Failed", errorMessage(error, "Unable to decline this chore."));
       return false;
     } finally {
       setDecidingChoreId(null);
@@ -293,7 +290,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
           const urls = await uploadProofPhotos(choreId, photos.slice(0, 6));
           await updateDoc(doc(collection(db, "chores"), choreId), { photoUrls: urls });
         } catch (photoError) {
-          photoWarning = getErrorMessage(photoError, "The photo could not be uploaded.");
+          photoWarning = errorMessage(photoError, "The photo could not be uploaded.");
           console.warn("Extra chore photo upload failed:", photoError);
         }
       }
@@ -311,7 +308,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       return true;
     } catch (error: unknown) {
       console.error("Extra chore error:", error);
-      Alert.alert("Couldn't Send", getErrorMessage(error, "Try again in a moment."));
+      Alert.alert("Couldn't Send", errorMessage(error, "Try again in a moment."));
       return false;
     } finally {
       setUploading(false);
@@ -379,7 +376,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       try {
         await notifyChoreSubmitted(chore.id);
       } catch (notificationError) {
-        parentNotificationWarning = getErrorMessage(
+        parentNotificationWarning = errorMessage(
           notificationError,
           "The parent notification could not be sent."
         );
@@ -396,7 +393,7 @@ export function useChoreActions(profile: Profile | null, familyMembers: Profile[
       return true;
     } catch (error: unknown) {
       console.error("Upload Error:", error);
-      Alert.alert("Upload Failed", getErrorMessage(error, "An error occurred during upload."));
+      Alert.alert("Upload Failed", errorMessage(error, "An error occurred during upload."));
       return false;
     } finally {
       setUploading(false);

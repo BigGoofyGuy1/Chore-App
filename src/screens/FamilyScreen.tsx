@@ -1,25 +1,15 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Profile } from '../types';
 import { AppVersionInfo } from '../components/AppVersionInfo';
 import { Avatar } from '../components/Avatar';
 import { cardShadow, colors, fonts, radii, text } from '../theme';
+import { confirmAction } from '../utils/notice';
 
 const roleLabel = (role: string | null | undefined) => {
   const value = typeof role === 'string' ? role.trim() : '';
   return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : 'Member';
-};
-
-const confirmRemoval = (title: string, message: string, onConfirm: () => void) => {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) onConfirm();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: onConfirm },
-  ]);
 };
 
 export const removalMessage = (member: Profile) => {
@@ -75,7 +65,7 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
   const askToRemove = (member: Profile) => {
     if (!onRemoveMember || removingUid) return;
     const name = member.displayName?.trim() || 'this member';
-    confirmRemoval(`Remove ${name}?`, removalMessage(member), () => {
+    confirmAction(`Remove ${name}?`, removalMessage(member), 'Remove', () => {
       setRemovingUid(member.uid);
       onRemoveMember(member).finally(() => setRemovingUid(null));
     });

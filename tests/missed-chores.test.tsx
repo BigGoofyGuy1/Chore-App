@@ -4,7 +4,7 @@ import { ParentDashboard, missedThisWeek } from '../src/screens/ParentDashboard'
 import { Chore, Profile } from '../src/types';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { findMissedScheduleCopies } = require('../functions/missedChores');
+const { findMissedScheduleCopies } = require('../functions/src/missedChores');
 
 const copy = (date: string, status: string, extra: Record<string, unknown> = {}) => ({
   id: `tpl1_${date}`,

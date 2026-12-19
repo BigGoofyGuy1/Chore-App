@@ -11,7 +11,7 @@ import { addConsistencyDay, dateKey } from '../src/utils/schedule';
 import { Chore, Profile } from '../src/types';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const server = require('../functions/extraChores');
+const server = require('../functions/src/extraChores');
 
 const parent: Profile = { uid: 'p1', displayName: 'Parent', role: 'parent', familyCode: 'FAM' };
 const kid: Profile = { uid: 'k1', displayName: 'Ava', role: 'child', familyCode: 'FAM', points: 10 };

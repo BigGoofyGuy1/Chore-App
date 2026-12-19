@@ -11,19 +11,10 @@ import {
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  addDoc,
-  collection,
-  doc,
-  serverTimestamp,
-  writeBatch,
-} from '@react-native-firebase/firestore';
-import { db, timestampFromDate } from '../firebase';
 import { ChoreSchedule, ChoreTemplate, Profile, Weekday } from '../types';
 import { notifyChoreAssigned } from '../utils/callableFunctions';
 import { triggerHapticSuccess } from '../utils/sendPushNotification';
 import {
-  dateKey,
   describeWeekdays,
   formatSchedule,
   isRepeatingSchedule,
@@ -33,6 +24,7 @@ import {
   WEEKDAY_PRESETS,
 } from '../utils/schedule';
 import {
+  assignNewChore,
   deleteSchedule,
   pauseSchedule,
   resumeSchedule,
@@ -366,67 +358,14 @@ export const AssignScreen: React.FC<AssignScreenProps> = ({ profile, familyMembe
         return;
       }
 
-      const shouldCreateTemplate = scheduleMode === 'repeat' || (!selectedTemplateId && saveAsTemplate);
-      const templateRef = shouldCreateTemplate ? doc(collection(db, 'choreTemplates')) : null;
-      const templateId = templateRef?.id || selectedTemplateId || null;
-      const followingDueAt = nextScheduledDate(schedule, dueAt, false);
-
-      const templateData = templateRef
-        ? {
-          title: title.trim(),
-          description: desc.trim(),
-          points,
-          assignedTo: isBounty ? 'Anyone' : target!.displayName.trim(),
-          assignedToUid: isBounty ? null : target!.uid,
-          isBounty,
-          required: !isBounty,
-          familyCode: profile.familyCode,
-          steps: [],
-          schedule,
-          nextDueAt: followingDueAt ? timestampFromDate(followingDueAt) : timestampFromDate(dueAt),
-          active: scheduleMode === 'repeat',
-          paused: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          createdByUid: profile.uid,
-          createdByName: profile.displayName,
-        }
-        : null;
-
-      const choreData = {
-        title: title.trim(),
-        description: desc.trim(),
-        points,
-        assignedTo: isBounty ? 'Anyone' : target!.displayName.trim(),
-        assignedToUid: isBounty ? null : target!.uid,
-        familyCode: profile.familyCode,
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        repeat: 'none',
-        dueAt: timestampFromDate(dueAt),
-        steps: [],
-        archived: false,
-        archivedAt: null,
-        isBounty,
-        required: !isBounty,
-        templateId: templateId || null,
-        scheduledDate: dateKey(dueAt),
-      };
-
-      let createdChoreId = '';
-      if (templateRef && templateData && templateId) {
-        const choreRef = scheduleMode === 'repeat'
-          ? doc(collection(db, 'chores'), `${templateId}_${dateKey(dueAt)}`)
-          : doc(collection(db, 'chores'));
-        const batch = writeBatch(db);
-        batch.set(templateRef, templateData);
-        batch.set(choreRef, choreData);
-        await batch.commit();
-        createdChoreId = choreRef.id;
-      } else {
-        const choreRef = await addDoc(collection(db, 'chores'), choreData);
-        createdChoreId = choreRef.id;
-      }
+      const createdChoreId = await assignNewChore({
+        details,
+        dueAt,
+        profile,
+        repeat: scheduleMode === 'repeat',
+        saveAsTemplate,
+        fromTemplateId: selectedTemplateId,
+      });
 
       const notificationWarning = await notifyQuietly(createdChoreId);
 

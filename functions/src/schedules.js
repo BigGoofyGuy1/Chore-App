@@ -1,18 +1,11 @@
 const functions = require("firebase-functions/v1");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { MISSABLE_STATUSES, findMissedScheduleCopies } = require("./missedChores");
+const { newChoreDoc } = require("./choreDoc");
 const { db } = require("./core");
 const { DEFAULT_TIMEZONE, nextTemplateDueAt, scheduledChoreNotifyAt, templateDateKey } = require("./time");
 
 const TEMPLATE_LOOKAHEAD_HOURS = 30;
-
-function normalizeSteps(steps) {
-  if (!Array.isArray(steps)) return [];
-  return steps.map((s) => {
-    const text = String(s);
-    return text.startsWith("✓ ") ? text.slice(2) : text;
-  });
-}
 
 async function materializeActiveChoreTemplates() {
   const templatesSnap = await db.collection("choreTemplates").where("active", "==", true).get();
@@ -49,33 +42,14 @@ async function materializeActiveChoreTemplates() {
 
       pending.forEach(({ dueAt: occurrenceDueAt, scheduledDate, ref: occurrenceRef }, index) => {
         if (existing[index]?.exists) return;
-        tx.create(occurrenceRef, {
-          title: template.title || "",
-          description: template.description || "",
-          points: Number(template.points) || 0,
-          assignedTo: template.assignedTo || "",
-          assignedToUid: template.assignedToUid || null,
-          familyCode: template.familyCode,
-          status: "pending",
-          createdAt: FieldValue.serverTimestamp(),
-          repeat: "none",
-          dueAt: Timestamp.fromDate(occurrenceDueAt),
-          steps: normalizeSteps(template.steps),
-          photoUrls: [],
-          completedBy: null,
-          completedByUid: null,
-          completedAt: null,
-          feedback: null,
-          archived: false,
-          archivedAt: null,
-          isBounty: template.isBounty === true,
-          required: template.required !== false,
-          templateId: freshSnap.id,
-          scheduledDate,
-          assignNotifyAt: Timestamp.fromDate(
-            scheduledChoreNotifyAt(occurrenceDueAt, occurrenceDueAt, template.schedule?.timezone)
-          ),
-        });
+        tx.create(occurrenceRef, newChoreDoc(
+          { ...template, dueAt: occurrenceDueAt, templateId: freshSnap.id, scheduledDate },
+          {
+            assignNotifyAt: Timestamp.fromDate(
+              scheduledChoreNotifyAt(occurrenceDueAt, occurrenceDueAt, template.schedule?.timezone)
+            ),
+          }
+        ));
       });
 
       if (dueAt) {

@@ -1,6 +1,7 @@
 const functions = require("firebase-functions/v1");
 const { FieldValue } = require("firebase-admin/firestore");
 const { buildExtraChoreOptions, normalizeExtraChoreSettings, parseExtraChoreRequest, resolveTimeZone } = require("./extraChores");
+const { newChoreDoc } = require("./choreDoc");
 const { db, publicOnCall } = require("./core");
 const { normalizeName, requireChildMember } = require("./members");
 const { DEFAULT_TIMEZONE, templateDateKey } = require("./time");
@@ -107,34 +108,29 @@ const submitExtraChoreHandler = async (data, context) => {
         `You've turned in ${settings.dailyLimit} extra ${settings.dailyLimit === 1 ? "chore" : "chores"} today. Try again tomorrow!`
       );
     }
-    transaction.set(choreRef, {
-      title,
-      description: request.note || "",
-      familyCode: member.familyCode,
-      assignedTo: member.displayName,
-      assignedToUid: uid,
-      isBounty: false,
-      required: false,
-      isExtra: true,
-      extraSource: templateId ? "template" : "custom",
-      extraTemplateId: templateId,
-      extraDateKey: dayKey,
-      status: "submitted",
-      points,
-      photoUrls: [],
-      steps: [],
-      repeat: "none",
-      dueAt: null,
-      templateId: null,
-      scheduledDate: null,
-      completedBy: member.displayName,
-      completedByUid: uid,
-      completedAt: FieldValue.serverTimestamp(),
-      createdAt: FieldValue.serverTimestamp(),
-      createdByUid: uid,
-      archived: false,
-      archivedAt: null,
-    });
+    transaction.set(choreRef, newChoreDoc(
+      {
+        title,
+        description: request.note || "",
+        points,
+        assignedTo: member.displayName,
+        assignedToUid: uid,
+        familyCode: member.familyCode,
+        isBounty: false,
+      },
+      {
+        required: false,
+        isExtra: true,
+        extraSource: templateId ? "template" : "custom",
+        extraTemplateId: templateId,
+        extraDateKey: dayKey,
+        status: "submitted",
+        completedBy: member.displayName,
+        completedByUid: uid,
+        completedAt: FieldValue.serverTimestamp(),
+        createdByUid: uid,
+      }
+    ));
   });
 
   return { choreId: choreRef.id, title, points, needsPoints: !templateId };

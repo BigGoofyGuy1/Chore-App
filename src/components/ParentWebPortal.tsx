@@ -4,11 +4,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Chore, Profile } from '../types';
 import { toDate } from '../utils/date';
+import { AppTab } from '../navigation/tabs';
 
-type PortalTab = 'Review' | 'Assign' | 'Planner' | 'Store' | 'Family' | 'Settings';
+type PortalTab = Exclude<AppTab, 'Today' | 'Week'>;
 
 interface ParentWebPortalProps {
-  activeTab: string;
+  activeTab: AppTab;
   chores: Chore[];
   children: ReactNode;
   familyMembers: Profile[];
